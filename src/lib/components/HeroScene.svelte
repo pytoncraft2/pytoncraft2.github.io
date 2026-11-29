@@ -287,7 +287,7 @@
 		pointer-events: none;
 	}
 
-	@media (min-width: 40rem) {
+	@media (min-width: 64rem) and (pointer: fine) {
 		.scene {
 			margin-left: calc(var(--dock-gutter) / -2);
 		}
@@ -303,13 +303,13 @@
 		transform-origin: var(--zoom-origin, 25% 100%);
 	}
 
-	@media (min-width: 40rem) {
+	@media (min-width: 64rem) and (pointer: fine) {
 		:global(html[data-section='contact']) .zoom {
 			scale: var(--zoom-scale, 1.6);
 		}
 	}
 
-	@media (min-width: 40rem) and (prefers-reduced-motion: no-preference) {
+	@media (min-width: 64rem) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
 		.sky-layer {
 			--depth-offset: 20px;
 		}

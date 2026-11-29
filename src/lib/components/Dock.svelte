@@ -172,7 +172,7 @@
 		outline-offset: 4px;
 	}
 
-	@media (max-width: 39.99rem) {
+	@media not all and (min-width: 64rem) and (pointer: fine) {
 		.dock {
 			transition: transform 0.2s;
 		}
@@ -252,7 +252,7 @@
 		font: 500 0.75rem / 1 var(--font-sans);
 	}
 
-	@media (min-width: 40rem) {
+	@media (min-width: 64rem) and (pointer: fine) {
 		.dock {
 			--dock-bevel: 3.5rem;
 			--dock-round: 1rem;

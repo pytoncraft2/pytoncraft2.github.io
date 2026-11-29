@@ -421,7 +421,8 @@ const cards: CarouselProject[] = (await getFeaturedProjects()).map(({ id, data }
 		min-width: 0;
 	}
 
-	@media (max-width: 39.99rem) {
+	/* Une colonne : pas de place pour les points clés au-dessus du paysage. */
+	@media (max-width: 63.99rem) {
 		.proofs {
 			display: none;
 		}
@@ -638,7 +639,7 @@ const cards: CarouselProject[] = (await getFeaturedProjects()).map(({ id, data }
 	}
 
 	/* Ordinateur : la bulle flotte au-dessus du cycliste, sa pointe vers sa tête. */
-	@media (min-width: 40rem) {
+	@media (min-width: 64rem) and (pointer: fine) {
 		.contact {
 			--footer-height: 0px;
 		}
@@ -707,7 +708,7 @@ const cards: CarouselProject[] = (await getFeaturedProjects()).map(({ id, data }
 	 * Mobile : sans empilement (stackBlocks), le paysage remonte avec le hero. Contact
 	 * n'occupe plus la hauteur de l'écran : sa carte suit le Profil, comme en mouvement réduit.
 	 */
-	@media (max-width: 39.99rem) {
+	@media not all and (min-width: 64rem) and (pointer: fine) {
 		.contact {
 			min-height: auto;
 		}
@@ -744,7 +745,7 @@ const cards: CarouselProject[] = (await getFeaturedProjects()).map(({ id, data }
 		margin-top: 0;
 	}
 
-	@media (min-width: 40rem) and (prefers-reduced-motion: no-preference) {
+	@media (min-width: 64rem) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
 		.bubble {
 			transition:
 				opacity 200ms ease,
@@ -768,6 +769,13 @@ const cards: CarouselProject[] = (await getFeaturedProjects()).map(({ id, data }
 		}
 	}
 
+	@media (min-width: 64rem) and (pointer: fine) {
+		/* Place pour la tête du cycliste au sommet de la crête, sous la carte. */
+		.profil-cv {
+			margin-top: var(--spacing-4);
+		}
+	}
+
 	@media (min-width: 40rem) {
 		.proofs-list {
 			gap: var(--spacing-4);
@@ -775,11 +783,6 @@ const cards: CarouselProject[] = (await getFeaturedProjects()).map(({ id, data }
 
 		.tech-grid {
 			grid-template-columns: repeat(5, minmax(0, 1fr));
-		}
-
-		/* Place pour la tête du cycliste au sommet de la crête, sous la carte. */
-		.profil-cv {
-			margin-top: var(--spacing-4);
 		}
 	}
 

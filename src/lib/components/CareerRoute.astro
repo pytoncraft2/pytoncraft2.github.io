@@ -50,6 +50,7 @@ const careerSteps = [
 </section>
 
 <script>
+	import { desktopQuery } from '#lib/desktop.js';
 	import { hillDrop, hillPace } from '#lib/hill.js';
 
 	const route = document.querySelector<HTMLElement>('.career');
@@ -90,7 +91,7 @@ const careerSteps = [
 		const align = () => {
 			frame = 0;
 			if (html.hasAttribute('data-contact-shortcut') || html.hasAttribute('data-reduced-motion')) return;
-			if (matchMedia('(max-width: 39.99rem)').matches) {
+			if (!matchMedia(desktopQuery).matches) {
 				if (html.hasAttribute('data-career-started')) {
 					html.removeAttribute('data-career-started');
 					html.setAttribute('data-career-finished', '');
@@ -271,7 +272,7 @@ const careerSteps = [
 	p { margin: 0; color: var(--text-secondary); font: 400 var(--text-body-s-size) / var(--text-body-s-line) var(--font-sans); }
 	.date { font-weight: 600; color: var(--action-primary); }
 	.name { margin: var(--spacing-1) 0; font-weight: 600; font-size: var(--text-body-m-size); color: var(--text-primary); }
-	@media (min-width: 40rem) {
+	@media (min-width: 64rem) and (pointer: fine) {
 		:global(html[data-reduced-motion]) .career {
 			margin-top: var(--spacing-5);
 			padding: var(--spacing-5);
@@ -299,12 +300,7 @@ const careerSteps = [
 		}
 	}
 
-	@media (min-width: 40rem) and (max-width: 63.99rem) {
-		:global(html[data-reduced-motion]) .road { display: none; }
-		:global(html[data-reduced-motion]) ol { padding-inline: 0; }
-	}
-
-	@media (max-width: 39.99rem) {
+	@media not all and (min-width: 64rem) and (pointer: fine) {
 		.career {
 			margin-top: var(--spacing-5);
 			padding: var(--spacing-5);
@@ -360,7 +356,7 @@ const careerSteps = [
 
 	/* Frise posée sur la crête (mesurée par le script) ; droite sans script, sur mobile et en mouvement réduit. */
 	.curve { display: none; }
-	@media (min-width: 40rem) {
+	@media (min-width: 64rem) and (pointer: fine) {
 		:global(html:not([data-reduced-motion])) .career[data-curved] {
 			padding-top: var(--spacing-2);
 		}
@@ -381,15 +377,15 @@ const careerSteps = [
 		:global(html:not([data-reduced-motion])) .career[data-curved] .road i { top: calc(50% + var(--dot-drop, 0px)); }
 		:global(html:not([data-reduced-motion])) .career[data-curved] ol { margin-top: var(--road-drop, 0px); }
 	}
-	@media (min-width: 64rem) {
+	@media (min-width: 64rem) and (pointer: fine) {
 		:global(html:not([data-reduced-motion])) .career[data-curved] li { translate: 0 var(--step-rise, 0px); }
 	}
 
-	@media (min-width: 64rem) {
+	@media (min-width: 64rem) and (pointer: fine) {
 		ol { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 0; padding-inline: 0; }
 		li { padding-inline: var(--spacing-4); text-align: center; }
 	}
-	@media (min-width: 40rem) and (prefers-reduced-motion: no-preference) {
+	@media (min-width: 64rem) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
 		:global(html[data-career-waiting]:not([data-reduced-motion])) li { opacity: 0; }
 		:global(html[data-career-waiting]:not([data-reduced-motion])) .trail { transform: scaleX(0); }
 		:global(html[data-section='profil'][data-career-started]) li { animation: reveal 300ms ease-out var(--delay) backwards; }

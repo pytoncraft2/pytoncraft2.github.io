@@ -1,5 +1,6 @@
 import { on } from 'svelte/events';
 import type { Attachment } from 'svelte/attachments';
+import { desktopQuery } from '#lib/desktop.js';
 
 const alignTolerance = 24;
 const trackpadThreshold = 72;
@@ -36,10 +37,7 @@ function prefersReducedMotion() {
 }
 
 function canUseWheelSnap() {
-	return (
-		window.matchMedia('(min-width: 40rem)').matches &&
-		window.matchMedia('(pointer: fine)').matches
-	);
+	return window.matchMedia(desktopQuery).matches;
 }
 
 function isInsideScrollable(target: EventTarget | null, deltaY: number) {
@@ -332,11 +330,11 @@ export const snapBlocks: Attachment<HTMLElement> = (root) => {
  * jusqu'au bout. Le dernier bloc se colle à sa place de fin de page (au-dessus du pied de
  * page) plutôt qu'en haut de l'écran. Sans ce script, les blocs défilent normalement.
  *
- * Réservé aux écrans d'au moins 40rem (dock à gauche) : sur mobile, les blocs défilent
+ * Réservé au mode ordinateur (`desktopQuery`, dock à gauche) : sur mobile et tablette, les blocs défilent
  * dans le flux, comme en mouvement réduit. Suit les changements de largeur.
  */
 export const stackBlocks: Attachment<HTMLElement> = (root) => {
-	const query = window.matchMedia('(min-width: 40rem)');
+	const query = window.matchMedia(desktopQuery);
 	let stop: (() => void) | undefined;
 
 	function update() {

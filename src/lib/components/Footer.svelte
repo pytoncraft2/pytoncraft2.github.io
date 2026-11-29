@@ -21,7 +21,7 @@
 		text-align: center;
 	}
 
-	@media (min-width: 40rem) {
+	@media (min-width: 64rem) and (pointer: fine) {
 		.footer {
 			padding-bottom: var(--spacing-8);
 		}
