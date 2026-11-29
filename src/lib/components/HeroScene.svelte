@@ -516,7 +516,7 @@
 		/* Passage unique du cycliste, qui ralentit et s’arrête au quart avant 5 s (WCAG 2.2.2). */
 		.rider,
 		.spokes {
-			animation: ride 4s cubic-bezier(0.25, 0.6, 0.3, 1) 400ms both;
+			animation: ride 3s cubic-bezier(0.35, 0.63, 0.55, 1) 400ms both;
 		}
 
 		.spokes {
