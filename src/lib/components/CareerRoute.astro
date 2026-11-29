@@ -34,12 +34,13 @@ const careerSteps = [
 <section class="career" aria-labelledby="parcours-title">
 	<h3 id="parcours-title">Parcours</h3>
 	<div class="road" aria-hidden="true">
-		<div class="trail"></div>
+		<svg class="curve"><path></path></svg>
+		<div class="trail"><svg class="curve"><path></path></svg></div>
 		{careerSteps.map((_, i) => <i style={`left:${i * 100 / (careerSteps.length - 1)}%`}></i>)}
 	</div>
 	<ol>
 		{careerSteps.map((step, i) => (
-			<li style={`--delay:${i * 3.6 / (careerSteps.length - 1)}s`}>
+			<li style={`--delay:${i * 2.7 / (careerSteps.length - 1)}s`}>
 				<p class="date">{step.period}</p>
 				<p class="name">{step.name}</p>
 				<p>{step.detail}</p>
@@ -49,6 +50,8 @@ const careerSteps = [
 </section>
 
 <script>
+	import { hillDrop, hillPace } from '#lib/hill.js';
+
 	const route = document.querySelector<HTMLElement>('.career');
 	const road = route?.querySelector<HTMLElement>('.road');
 	const hero = document.querySelector<HTMLElement>('.hero');
@@ -59,6 +62,10 @@ const careerSteps = [
 	if (route && road && hero && land && zoom && profile && title) {
 		const html = document.documentElement;
 		let frame = 0;
+		// Durée du parcours, la même que dans les animations CSS.
+		const rideSeconds = 2.7;
+		// Distance de sortie, dans le repère du paysage (vitesse constante par défaut).
+		let exitDistance = 64;
 		const clearShortcut = () => html.removeAttribute('data-contact-shortcut');
 		hero.querySelector('a[href="#contact"]')?.addEventListener('click', (event) => {
 			if (html.hasAttribute('data-reduced-motion')) return;
@@ -67,7 +74,8 @@ const careerSteps = [
 			if (!matrix) return;
 			const bounds = land.getBoundingClientRect();
 			hero.style.setProperty('--contact-arrival', `${(bounds.left + bounds.width / 4 - matrix.e) / matrix.a}px`);
-			const ground = new DOMPoint(0, Number(land.dataset.horizonY)).matrixTransform(matrix);
+			const arrival = (bounds.left + bounds.width / 4 - matrix.e) / matrix.a;
+			const ground = new DOMPoint(0, Number(land.dataset.horizonY) + hillDrop(arrival)).matrixTransform(matrix);
 			const scene = zoom.getBoundingClientRect();
 			hero.style.setProperty('--zoom-origin', `${bounds.left + bounds.width / 4 - scene.left}px ${ground.y - scene.top}px`);
 			html.setAttribute('data-contact-shortcut', '');
@@ -123,16 +131,59 @@ const careerSteps = [
 			// Seule la frise réserve l’espace entre son titre et le sol du paysage.
 			const inset = parseFloat(getComputedStyle(html).scrollPaddingTop) || 0;
 			const titleBottom = title.getBoundingClientRect().bottom - profile.getBoundingClientRect().top;
-			route.style.setProperty('--road-gap', `${Math.max(0, horizon.y - inset - titleBottom)}px`);
+			// Descente de la crête, en pixels, à une abscisse de l’écran.
+			const dropAt = (x: number) => hillDrop((x - matrix.e) / matrix.a) * matrix.a;
+			// La frise peut remonter à côté du titre, où la crête est plus basse.
+			const titleDrop = dropAt(title.getBoundingClientRect().right);
+			route.style.setProperty('--road-gap', `${Math.max(-titleDrop, horizon.y - inset - titleBottom)}px`);
+			const points = Array.from({ length: 41 }, (_, i) => {
+				const x = (stops.width * i) / 40;
+				return `${x.toFixed(1)} ${(dropAt(stops.left + x) + 1).toFixed(2)}`;
+			});
+			for (const path of road.querySelectorAll('path')) path.setAttribute('d', `M${points.join(' L')}`);
+			const box = route.getBoundingClientRect();
+			// Point le plus bas du sol sur la largeur de la liste (le creux du vallon).
+			const maxDrop = Math.max(...Array.from({ length: 41 }, (_, i) => dropAt(box.left + (box.width * i) / 40)));
+			route.style.setProperty('--road-drop', `${maxDrop}px`);
+			const dots = road.querySelectorAll<HTMLElement>('i');
+			const steps = route.querySelectorAll<HTMLElement>('li');
+			dots.forEach((dot, i) => {
+				const drop = dropAt(stops.left + (stops.width * i) / (dots.length - 1));
+				dot.style.setProperty('--dot-drop', `${drop}px`);
+				steps[i]?.style.setProperty('--step-rise', `${drop - maxDrop}px`);
+			});
+			route.setAttribute('data-curved', '');
 			const bounds = land.getBoundingClientRect();
 			hero.style.setProperty('--contact-arrival', `${(bounds.left + bounds.width / 4 - matrix.e) / matrix.a}px`);
 			// Les repères correspondent au passage de la roue avant (x = 20 dans le SVG).
 			const frontWheel = 20;
 			const wheelbase = 2 * frontWheel;
-			hero.style.setProperty('--career-start', `${(stops.left - matrix.e) / matrix.a - frontWheel}px`);
-			hero.style.setProperty('--career-end', `${(stops.right - matrix.e) / matrix.a - frontWheel}px`);
+			const start = (stops.left - matrix.e) / matrix.a - frontWheel;
+			const end = (stops.right - matrix.e) / matrix.a - frontWheel;
+			hero.style.setProperty('--career-start', `${start}px`);
+			hero.style.setProperty('--career-end', `${end}px`);
+			// Allure selon le relief, partagée par le vélo, ses roues, le tracé et les dates.
+			// Figée pendant le passage. Sans `linear()` en CSS, l’allure reste constante.
+			if (!html.hasAttribute('data-career-started') && CSS.supports('animation-timing-function', 'linear(0, 1)')) {
+				const pace = hillPace(start, end);
+				const easing = pace
+					.filter((_, i) => i < 24 || i % 4 === 0)
+					.map(([time, progress]) => `${progress.toFixed(4)} ${(time * 100).toFixed(2)}%`);
+				html.style.setProperty('--career-pace', `linear(${easing.join(', ')})`);
+				// Sortie de 0,6 s à la vitesse de fin de parcours : sa distance en découle.
+				const [beforeTime, beforeProgress] = pace[pace.length - 2];
+				exitDistance = (((end - start) * (1 - beforeProgress)) / ((1 - beforeTime) * rideSeconds)) * 0.6;
+				steps.forEach((step, i) => {
+					const reached = pace.find(([, progress]) => progress >= i / (steps.length - 1) - 1e-6);
+					step.style.setProperty('--delay', `${((reached?.[0] ?? 1) * rideSeconds).toFixed(3)}s`);
+				});
+			}
+			hero.style.setProperty('--career-exit', `${exitDistance}px`);
+			const wheelTurn = 2 * Math.PI * 11;
+			hero.style.setProperty('--career-spin', `${(end - start) / wheelTurn}turn`);
+			hero.style.setProperty('--career-exit-spin', `${(end - start + exitDistance) / wheelTurn}turn`);
 			route.style.setProperty('--wheelbase', `${wheelbase * matrix.a}px`);
-			route.style.setProperty('--career-exit-distance', `${64 * matrix.a}px`);
+			route.style.setProperty('--career-exit-distance', `${exitDistance * matrix.a}px`);
 			if (!html.hasAttribute('data-career-finished') && stops.top <= horizon.y + 8 && stops.bottom >= 0) {
 				html.setAttribute('data-career-started', '');
 				html.removeAttribute('data-career-waiting');
@@ -184,12 +235,15 @@ const careerSteps = [
 	:global(html:is([data-section='profil'], [data-section='contact']:is([data-career-started], [data-career-finished])) .hero .rider) {
 		/* L’entrée du hero poursuit sa propre animation pendant le parcours. */
 		transform: none !important;
+		--rider-x: var(--career-start, 360px) !important;
 		translate: var(--career-start, 360px) 0;
 	}
 	:global(html:is([data-section='profil'], [data-section='contact']):is([data-career-started], [data-career-finished]) .hero .rider) {
+		--rider-x: var(--career-end, 360px) !important;
 		translate: var(--career-end, 360px) 0;
 	}
 	:global(html[data-section='contact'][data-career-finished] .hero .rider) {
+		--rider-x: var(--contact-arrival, 360px) !important;
 		translate: var(--contact-arrival, 360px) 0;
 	}
 	:global(html[data-contact-shortcut]:not([data-section='contact']) .hero .scene .rider) {
@@ -200,6 +254,7 @@ const careerSteps = [
 	}
 	:global(html[data-contact-shortcut][data-section='contact'] .hero .land .rider) {
 		transform: none !important;
+		--rider-x: var(--contact-arrival, 360px) !important;
 		translate: var(--contact-arrival, 360px) 0;
 	}
 	:global(html[data-contact-shortcut][data-section] .hero .scene .land g:has(> .rider)) {
@@ -303,6 +358,33 @@ const careerSteps = [
 		.date { color: var(--text-secondary); }
 	}
 
+	/* Frise posée sur la crête (mesurée par le script) ; droite sans script, sur mobile et en mouvement réduit. */
+	.curve { display: none; }
+	@media (min-width: 40rem) {
+		:global(html:not([data-reduced-motion])) .career[data-curved] {
+			padding-top: var(--spacing-2);
+		}
+		:global(html:not([data-reduced-motion])) .career[data-curved] :is(.road, .trail) { background: none; }
+		:global(html:not([data-reduced-motion])) .career[data-curved] .curve {
+			display: block;
+			position: absolute;
+			inset: 0;
+			width: 100%;
+			height: 2px;
+			overflow: visible;
+			fill: none;
+			stroke: var(--border-strong);
+			stroke-width: 2px;
+		}
+		:global(html:not([data-reduced-motion])) .career[data-curved] .trail { position: relative; }
+		:global(html:not([data-reduced-motion])) .career[data-curved] .trail .curve { stroke: var(--action-primary); }
+		:global(html:not([data-reduced-motion])) .career[data-curved] .road i { top: calc(50% + var(--dot-drop, 0px)); }
+		:global(html:not([data-reduced-motion])) .career[data-curved] ol { margin-top: var(--road-drop, 0px); }
+	}
+	@media (min-width: 64rem) {
+		:global(html:not([data-reduced-motion])) .career[data-curved] li { translate: 0 var(--step-rise, 0px); }
+	}
+
 	@media (min-width: 64rem) {
 		ol { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 0; padding-inline: 0; }
 		li { padding-inline: var(--spacing-4); text-align: center; }
@@ -313,8 +395,8 @@ const careerSteps = [
 		:global(html[data-section='profil'][data-career-started]) li { animation: reveal 300ms ease-out var(--delay) backwards; }
 	}
 	@media (prefers-reduced-motion: no-preference) {
-		:global(html[data-section='profil'][data-career-started]) .trail { animation: draw 3.6s linear forwards, draw-exit 600ms ease-out 3.6s forwards; }
-		:global(html[data-career-started] .hero .land g:has(> .rider)) { animation: career-ride 3.6s linear, career-exit 600ms ease-out 3.6s forwards; }
+		:global(html[data-section='profil'][data-career-started]) .trail { animation: draw 2.7s var(--career-pace, linear) forwards, draw-exit 600ms linear 2.7s forwards; }
+		:global(html[data-career-started] .hero .land g:has(> .rider)) { animation: career-ride 2.7s var(--career-pace, linear), career-exit 600ms linear 2.7s forwards; }
 		:global(html[data-section='contact'][data-career-started] .hero .land g:has(> .rider)) { animation-play-state: paused; }
 		:global(html[data-section='contact'][data-career-finished] .hero .land g:has(> .rider)) {
 			animation: contact-fade 750ms linear both;
@@ -322,27 +404,29 @@ const careerSteps = [
 		:global(html[data-section='profil'][data-career-finished] .hero .land g:has(> .rider)) {
 			opacity: 0;
 		}
-		:global(html[data-section='profil'][data-career-started] .hero .rider .spokes) { animation: spin .45s linear 9; }
+		:global(html[data-section='profil'][data-career-started] .hero .rider .spokes) { animation: spin 2.7s var(--career-pace, linear), spin-exit 600ms linear 2.7s forwards; }
 		:global(html:is([data-section='accueil'][data-career-left-home], [data-section='projets'], [data-section='contact'], [data-section='profil']:not([data-career-started])) .hero .rider .spokes) {
 			animation: none;
 		}
 	}
 	@keyframes career-exit {
-		from { translate: 0 0; opacity: 1; }
-		to { translate: 64px 0; opacity: 0; }
+		from { --rider-shift: 0px; translate: 0 0; opacity: 1; }
+		to { --rider-shift: var(--career-exit, 64px); translate: var(--career-exit, 64px) 0; opacity: 0; }
 	}
 	@keyframes contact-fade {
 		from {
+			--rider-shift: calc(var(--contact-stop, var(--career-end)) - var(--contact-arrival));
 			translate: calc(var(--contact-stop, var(--career-end)) - var(--contact-arrival)) 0;
 			opacity: var(--contact-start-opacity, 0);
 		}
 		32% {
+			--rider-shift: calc(var(--contact-stop, var(--career-end)) - var(--contact-arrival));
 			translate: calc(var(--contact-stop, var(--career-end)) - var(--contact-arrival)) 0;
 			opacity: 0;
 			animation-timing-function: step-end;
 		}
-		33.333% { translate: 0 0; opacity: 0; }
-		to { translate: 0 0; opacity: 1; }
+		33.333% { --rider-shift: 0px; translate: 0 0; opacity: 0; }
+		to { --rider-shift: 0px; translate: 0 0; opacity: 1; }
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		:global(html[data-section='contact'][data-career-finished] .hero .wave-arm),
@@ -350,28 +434,27 @@ const careerSteps = [
 			animation-delay: 1.35s, 1.8s, 3.6s;
 		}
 	}
-	/* Même départ progressif et même passage au deuxième repère pour le vélo et le tracé. */
+	/* Rythme porté par --career-pace, commun au vélo et au tracé. */
 	@keyframes career-ride {
 		from {
+			--rider-shift: calc(var(--career-start) - var(--career-end));
 			translate: calc(var(--career-start) - var(--career-end)) 0;
-			animation-timing-function: cubic-bezier(.3, 0, .65, .65);
 		}
-		33.333333% { translate: calc((var(--career-start) - var(--career-end)) * 2 / 3) 0; }
-		to { translate: 0 0; }
+		to { --rider-shift: 0px; translate: 0 0; }
 	}
 	/* Le tracé suit le point de contact de la roue arrière, un empattement derrière les repères. */
 	@keyframes draw {
-		from {
-			clip-path: inset(0 calc(100% + var(--wheelbase)) 0 0);
-			animation-timing-function: cubic-bezier(.3, 0, .65, .65);
-		}
-		33.333333% { clip-path: inset(0 calc(200% / 3 + var(--wheelbase)) 0 0); }
-		to { clip-path: inset(0 var(--wheelbase) 0 0); }
+		from { clip-path: inset(-6rem calc(100% + var(--wheelbase)) -6rem 0); }
+		to { clip-path: inset(-6rem var(--wheelbase) -6rem 0); }
 	}
 	@keyframes draw-exit {
-		from { clip-path: inset(0 var(--wheelbase) 0 0); }
-		to { clip-path: inset(0 calc(var(--wheelbase) - var(--career-exit-distance)) 0 0); }
+		from { clip-path: inset(-6rem var(--wheelbase) -6rem 0); }
+		to { clip-path: inset(-6rem calc(var(--wheelbase) - var(--career-exit-distance)) -6rem 0); }
 	}
-	@keyframes spin { to { transform: rotate(1turn); } }
+	@keyframes spin { from { transform: rotate(0turn); } to { transform: rotate(var(--career-spin, 9turn)); } }
+	@keyframes spin-exit {
+		from { transform: rotate(var(--career-spin, 9turn)); }
+		to { transform: rotate(var(--career-exit-spin, 10turn)); }
+	}
 	@keyframes reveal { from { opacity: 0; transform: translateY(.4rem); } }
 </style>

@@ -165,3 +165,16 @@ html {
 html[data-theme='dark'] {
   color-scheme: dark;
 }
+
+/* Position du cycliste sur la crête : longueurs animables (HeroScene, CareerRoute) */
+@property --rider-x {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --rider-shift {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}

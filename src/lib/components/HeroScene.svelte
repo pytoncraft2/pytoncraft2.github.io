@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Attachment } from 'svelte/attachments';
+	import { hillDown, hillDrop, hillEase, hillLeft, hillTop, hillUp } from '#lib/hill.js';
 
 	type Star = {
 		x: number;
@@ -52,6 +53,9 @@
 	}
 
 	const stars = createStars(46);
+
+	const groundPoints = Array.from({ length: 49 }, (_, i) => `${i * 30} ${(hillTop + hillDrop(i * 30)).toFixed(2)}`);
+	const groundPath = `M${groundPoints.join(' L')} L1440 320 L0 320 Z`;
 
 	let inView = $state(true);
 
@@ -117,13 +121,21 @@
 			</g>
 		</svg>
 
-		<!-- data-horizon-y : ligne du sol (où roule le cycliste), lue par dock-horizon.ts. -->
+		<!-- data-horizon-y : base du vélo au sommet de la crête (voir hill.ts), lue par la frise et la bulle de contact. Le trait des pneus (1,25 sous la base) se pose sur le sol. -->
 		<svg
 			class="land"
 			viewBox="0 0 1440 320"
 			preserveAspectRatio="xMidYMax slice"
 			focusable="false"
-			data-horizon-y="289"
+			data-horizon-y={hillTop - 1}
+			style:--left-start="{hillLeft.start}px"
+			style:--left-radius="{hillLeft.radius}px"
+			style:--down-start="{hillDown.start}px"
+			style:--down-radius="{hillDown.radius}px"
+			style:--up-start="{hillUp.start}px"
+			style:--up-radius="{hillUp.radius}px"
+			style:--ease-start="{hillEase.start}px"
+			style:--ease-radius="{hillEase.radius}px"
 		>
 			<defs>
 				<linearGradient id="hero-scene-beam" gradientUnits="userSpaceOnUse" x1="20" y1="0" x2="100" y2="0">
@@ -151,7 +163,7 @@
 			<g class="layer" style:--depth-offset="12px">
 				<path
 					fill="var(--scene-far)"
-					d="M0 210 L120 150 L210 185 L330 110 L440 170 L560 122 L690 180 L800 136 L930 175 L1050 105 L1180 165 L1300 130 L1440 172 L1440 320 L0 320 Z"
+					d="M0 210 L120 150 L210 185 L330 110 L440 170 L560 122 L690 180 L800 136 L930 175 L1050 105 L1180 165 L1300 130 L1440 172 L1440 317 L0 317 Z"
 				/>
 				<path fill="var(--scene-snow)" d="M330 110 L303.6 126.5 L316 122 L326 128 L338 121 L354.2 123.2 Z" />
 				<path fill="var(--scene-snow)" d="M1050 105 L1023.6 120.4 L1036 117 L1046 123 L1060 116 L1078.6 118.2 Z" />
@@ -173,14 +185,14 @@
 			<g class="layer" style:--depth-offset="7px">
 				<path
 					fill="var(--scene-mid)"
-					d="M0 230 C160 190 300 200 420 220 C560 245 700 195 860 200 C1010 205 1120 240 1260 225 C1350 215 1400 205 1440 210 L1440 320 L0 320 Z"
+					d="M0 230 C160 190 300 200 420 220 C560 245 700 195 860 200 C1010 205 1120 240 1260 225 C1350 215 1400 205 1440 210 L1440 317 L0 317 Z"
 				/>
 			</g>
 
 			<g class="layer" style:--depth-offset="3px">
 				<path
 					fill="var(--scene-near)"
-					d="M0 250 C120 222 250 214 370 236 C450 251 520 266 620 270 C760 274 840 262 960 248 C1080 234 1200 230 1300 242 C1370 250 1410 256 1440 258 L1440 320 L0 320 Z"
+					d="M0 250 C120 222 250 214 370 236 C450 251 520 252 620 248 C760 244 840 248 960 240 C1080 232 1200 230 1300 239 C1360 243 1400 240 1440 234 L1440 317 L0 317 Z"
 				/>
 
 				<g fill="var(--scene-tree-shade)">
@@ -188,62 +200,68 @@
 					<path d="M1278 200 L1264 240 L1292 240 Z" />
 				</g>
 
-				<rect x="415" y="196" width="10" height="52" rx="3" fill="var(--scene-trunk)" />
-				<circle cx="420" cy="178" r="34" fill="var(--scene-tree)" />
-				<circle cx="394" cy="194" r="24" fill="var(--scene-tree-shade)" />
-				<circle cx="448" cy="192" r="26" fill="var(--scene-tree)" />
+				<!-- À droite du cycliste arrêté : le feuillage ne touche ni son casque ni son bras levé. -->
+				<g transform="translate(60 5)">
+					<rect x="415" y="196" width="10" height="52" rx="3" fill="var(--scene-trunk)" />
+					<circle cx="420" cy="178" r="34" fill="var(--scene-tree)" />
+					<circle cx="394" cy="194" r="24" fill="var(--scene-tree-shade)" />
+					<circle cx="448" cy="192" r="26" fill="var(--scene-tree)" />
+				</g>
 			</g>
 
 			<g class="layer">
-				<path fill="var(--scene-ground)" d="M0 292 C300 286 600 288 720 288 C900 288 1200 286 1440 290 L1440 320 L0 320 Z" />
+				<path fill="var(--scene-ground)" d={groundPath} />
 			</g>
 
-			<g transform="translate(0 289)">
+			<g transform="translate(0 {hillTop - 1})">
 				<g class="rider">
-					<!-- Faisceau du phare avant, dont la pointe part de la lampe. -->
-					<polygon class="night beam" points="19,-33 100,-17 100,0" fill="url(#hero-scene-beam)" />
-					<g fill="none" stroke="var(--scene-bike)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-						<circle cx="-20" cy="-11" r="11" />
-						<circle cx="20" cy="-11" r="11" />
-						<!-- Rayons : 12 par roue (6 diamètres tous les 30°), moyeu au centre. -->
-						<g class="spokes" stroke-width="0.8">
-							<path d="M-29.5 -11H-10.5M-28.23 -15.75L-11.77 -6.25M-24.75 -19.23L-15.25 -2.77M-20 -20.5V-1.5M-15.25 -19.23L-24.75 -2.77M-11.77 -15.75L-28.23 -6.25" />
-							<circle cx="-20" cy="-11" r="1.6" fill="var(--scene-bike)" />
+					<!-- Hauteur et inclinaison sur la crête, selon la position du vélo. -->
+					<g class="rider-slope">
+						<!-- Faisceau du phare avant, dont la pointe part de la lampe. -->
+						<polygon class="night beam" points="19,-33 100,-17 100,0" fill="url(#hero-scene-beam)" />
+						<g fill="none" stroke="var(--scene-bike)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+							<circle cx="-20" cy="-11" r="11" />
+							<circle cx="20" cy="-11" r="11" />
+							<!-- Rayons : 12 par roue (6 diamètres tous les 30°), moyeu au centre. -->
+							<g class="spokes" stroke-width="0.8">
+								<path d="M-29.5 -11H-10.5M-28.23 -15.75L-11.77 -6.25M-24.75 -19.23L-15.25 -2.77M-20 -20.5V-1.5M-15.25 -19.23L-24.75 -2.77M-11.77 -15.75L-28.23 -6.25" />
+								<circle cx="-20" cy="-11" r="1.6" fill="var(--scene-bike)" />
+							</g>
+							<g class="spokes" stroke-width="0.8">
+								<path d="M10.5 -11H29.5M11.77 -15.75L28.23 -6.25M15.25 -19.23L24.75 -2.77M20 -20.5V-1.5M24.75 -19.23L15.25 -2.77M28.23 -15.75L11.77 -6.25" />
+								<circle cx="20" cy="-11" r="1.6" fill="var(--scene-bike)" />
+							</g>
+							<polyline points="-20,-11 -2,-12 -8,-30 -20,-11" />
+							<polyline points="-8,-30 14,-31 -2,-12" />
+							<polyline points="14,-31 20,-11" />
+							<polyline points="14,-31 17,-37 22,-37" />
+							<line x1="-12" y1="-32" x2="-4" y2="-32" />
 						</g>
-						<g class="spokes" stroke-width="0.8">
-							<path d="M10.5 -11H29.5M11.77 -15.75L28.23 -6.25M15.25 -19.23L24.75 -2.77M20 -20.5V-1.5M24.75 -19.23L15.25 -2.77M28.23 -15.75L11.77 -6.25" />
-							<circle cx="20" cy="-11" r="1.6" fill="var(--scene-bike)" />
+						<!-- Phare avant, sur le tube de direction (allumé la nuit). -->
+						<rect x="15.5" y="-35" width="4" height="3.4" rx="1.2" fill="var(--scene-bike)" />
+						<circle class="night" cx="19" cy="-33.3" r="1.7" fill="var(--scene-lamp)" />
+						<!-- Feu arrière, sur le hauban : visible seulement la nuit. -->
+						<circle class="night" cx="-11" cy="-25.3" r="3.8" fill="var(--scene-rear-glow)" />
+						<rect class="night" x="-12.3" y="-26.5" width="2.6" height="2.4" rx="0.8" fill="var(--scene-rear)" />
+						<g fill="none" stroke="var(--scene-rider)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+							<!-- Bras qui reste sur le guidon (épaule, coude, main), derrière le buste. -->
+							<polyline points="6,-50 11,-41 19,-37" />
+							<polyline points="-8,-35 2,-24 -1,-12" />
+							<polyline points="-8,-35 6,-52" />
 						</g>
-						<polyline points="-20,-11 -2,-12 -8,-30 -20,-11" />
-						<polyline points="-8,-30 14,-31 -2,-12" />
-						<polyline points="14,-31 20,-11" />
-						<polyline points="14,-31 17,-37 22,-37" />
-						<line x1="-12" y1="-32" x2="-4" y2="-32" />
-					</g>
-					<!-- Phare avant, sur le tube de direction (allumé la nuit). -->
-					<rect x="15.5" y="-35" width="4" height="3.4" rx="1.2" fill="var(--scene-bike)" />
-					<circle class="night" cx="19" cy="-33.3" r="1.7" fill="var(--scene-lamp)" />
-					<!-- Feu arrière, sur le hauban : visible seulement la nuit. -->
-					<circle class="night" cx="-11" cy="-25.3" r="3.8" fill="var(--scene-rear-glow)" />
-					<rect class="night" x="-12.3" y="-26.5" width="2.6" height="2.4" rx="0.8" fill="var(--scene-rear)" />
-					<g fill="none" stroke="var(--scene-rider)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
-						<!-- Bras qui reste sur le guidon (épaule, coude, main), derrière le buste. -->
-						<polyline points="6,-50 11,-41 19,-37" />
-						<polyline points="-8,-35 2,-24 -1,-12" />
-						<polyline points="-8,-35 6,-52" />
-					</g>
-					<circle cx="10" cy="-60" r="6.5" fill="var(--scene-rider)" />
-					<path d="M2.4,-61 A7.7,7.7 0 0 1 17.8,-61.6 L19.5,-60.4 Z" fill="var(--scene-helmet)" />
-					<!--
-						Bras qui fait coucou : même forme que le bras du guidon, avec lequel il se confond au
-						repos. Il tourne à l'épaule (.wave-arm) et l'avant-bras se déplie au coude
-						(.wave-forearm). Dessiné après la tête pour passer devant le casque.
-					-->
-					<g fill="none" stroke="var(--scene-rider)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(6 -50)">
-						<g class="wave-arm">
-							<polyline points="0,0 5,9" />
-							<g transform="translate(5 9)">
-								<polyline class="wave-forearm" points="0,0 8,4" />
+						<circle cx="10" cy="-60" r="6.5" fill="var(--scene-rider)" />
+						<path d="M2.4,-61 A7.7,7.7 0 0 1 17.8,-61.6 L19.5,-60.4 Z" fill="var(--scene-helmet)" />
+						<!--
+							Bras qui fait coucou : même forme que le bras du guidon, avec lequel il se confond au
+							repos. Il tourne à l'épaule (.wave-arm) et l'avant-bras se déplie au coude
+							(.wave-forearm). Dessiné après la tête pour passer devant le casque.
+						-->
+						<g fill="none" stroke="var(--scene-rider)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(6 -50)">
+							<g class="wave-arm">
+								<polyline points="0,0 5,9" />
+								<g transform="translate(5 9)">
+									<polyline class="wave-forearm" points="0,0 8,4" />
+								</g>
 							</g>
 						</g>
 					</g>
@@ -315,7 +333,8 @@
 
 	.sky {
 		position: absolute;
-		inset: 0;
+		/* Arrêté derrière le sol, comme les plans du relief (y = 317) : coupés au bord de la scène, ils y laissaient un filet. */
+		inset: 0 0 4px;
 		background: linear-gradient(
 			to bottom,
 			var(--scene-sky-top) 0%,
@@ -340,7 +359,7 @@
 		height: 100%;
 	}
 
-	/* Légèrement débordante pour éviter un liseré de ciel sous le sol. */
+	/* Légèrement débordante pour éviter un liseré de ciel dessous. */
 	.land {
 		bottom: -2px;
 		height: calc(var(--band) + 2px);
@@ -415,7 +434,35 @@
 
 	/* Position d’arrivée du cycliste, au quart du paysage (aussi le décor fixe). */
 	.rider {
+		--rider-x: 360px;
 		transform: translateX(360px);
+	}
+
+	/*
+	 * Le vélo suit la crête : --rider-x et --rider-shift répètent les déplacements horizontaux
+	 * de .rider et de son parent (voir aussi CareerRoute). Même courbe que hillDrop (hill.ts).
+	 */
+	.rider-slope {
+		--x: calc(var(--rider-x) + var(--rider-shift));
+		/* Un terme par courbe de hill.ts : distance depuis son départ, puis hypoténuse. */
+		--left-d: max(0px, var(--left-start) - var(--x));
+		--left-h: hypot(var(--left-radius), var(--left-d));
+		--down-d: max(0px, var(--x) - var(--down-start));
+		--down-h: hypot(var(--down-radius), var(--down-d));
+		--up-d: max(0px, var(--x) - var(--up-start));
+		--up-h: hypot(var(--up-radius), var(--up-d));
+		--ease-d: max(0px, var(--x) - var(--ease-start));
+		--ease-h: hypot(var(--ease-radius), var(--ease-d));
+		translate: 0
+			calc(
+				(var(--left-h) - var(--left-radius)) + (var(--down-h) - var(--down-radius)) -
+					(var(--up-h) - var(--up-radius)) + (var(--ease-h) - var(--ease-radius))
+			);
+		/* Somme des pentes (tangentes), et non des angles. */
+		rotate: atan(
+			tan(atan2(var(--down-d), var(--down-h))) - tan(atan2(var(--left-d), var(--left-h))) -
+				tan(atan2(var(--up-d), var(--up-h))) + tan(atan2(var(--ease-d), var(--ease-h)))
+		);
 	}
 
 	.spokes {
@@ -574,6 +621,7 @@
 
 	@keyframes ride {
 		from {
+			--rider-x: -140px;
 			transform: translateX(-140px);
 		}
 	}

@@ -776,6 +776,11 @@ const cards: CarouselProject[] = (await getFeaturedProjects()).map(({ id, data }
 		.tech-grid {
 			grid-template-columns: repeat(5, minmax(0, 1fr));
 		}
+
+		/* Place pour la tête du cycliste au sommet de la crête, sous la carte. */
+		.profil-cv {
+			margin-top: var(--spacing-4);
+		}
 	}
 
 	@media (min-width: 64rem) {

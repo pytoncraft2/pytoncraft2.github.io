@@ -1,5 +1,6 @@
 import { on } from 'svelte/events';
 import type { Attachment } from 'svelte/attachments';
+import { hillDrop } from '#lib/hill.js';
 
 // Pied du vélo arrêté dans le dessin du paysage (repère du SVG `.land`, 1440 × 320) et
 // hauteur du cycliste au-dessus de ce point, casque compris.
@@ -50,12 +51,12 @@ export const contactBubble: Attachment<HTMLElement> = (section) => {
 		const currentScale = parseFloat(zoom.scale) || 1;
 		const [originX = 0, originY = 0] = zoom.transformOrigin.split(' ').map(parseFloat);
 		// Pendant le fondu, la caméra vise déjà la position finale du vélo.
+		const arrival = fromCareer
+			? parseFloat(getComputedStyle(hero).getPropertyValue('--contact-arrival')) || 360
+			: 360;
 		const destination = fromCareer
-			? new DOMPoint(
-				parseFloat(getComputedStyle(hero).getPropertyValue('--contact-arrival')) || 360,
-				Number(land.dataset.horizonY)
-			)
-			: new DOMPoint();
+			? new DOMPoint(arrival, Number(land.dataset.horizonY) + hillDrop(arrival))
+			: new DOMPoint(0, hillDrop(arrival));
 		const zoomed = destination.matrixTransform(matrix);
 		const point = {
 			x: sceneRect.left + originX + (zoomed.x - sceneRect.left - originX) / currentScale,
