@@ -219,6 +219,34 @@
 					<g class="rider-slope">
 						<!-- Faisceau du phare avant, dont la pointe part de la lampe. -->
 						<polygon class="night beam" points="19,-33 100,-17 100,0" fill="url(#hero-scene-beam)" />
+						<!-- Côté opposé, derrière le cadre : manivelle, pédale et jambe. -->
+						<g class="pedals far" fill="none" stroke="var(--scene-bike)" stroke-linecap="round" transform="translate(-2 -12)">
+							<g class="crank" transform="rotate(0)">
+								<line x2="4.5" y2="0" stroke-width="1.8" />
+								<g transform="translate(4.5 0)">
+									<line class="pedal" x1="-2.2" x2="2.2" y1="0" y2="0" stroke-width="1.8" transform="rotate(0)" />
+								</g>
+							</g>
+						</g>
+						<g class="leg far" fill="none" stroke="var(--scene-rider)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(-8 -35)">
+							<g class="thigh" transform="rotate(36.93)">
+								<line x2="14.87" y2="0" />
+								<g class="slide">
+									<line x2="14.87" y2="0" />
+									<g transform="translate(14.87 0)">
+										<g class="shin" transform="rotate(73.84)">
+											<line x2="12.37" y2="0" />
+											<g class="slide">
+												<line x2="12.37" y2="0" />
+												<g transform="translate(12.37 0)">
+													<line class="foot" x2="5.2" y2="0" stroke-width="3" transform="rotate(-92.77)" />
+												</g>
+											</g>
+										</g>
+									</g>
+								</g>
+							</g>
+						</g>
 						<g fill="none" stroke="var(--scene-bike)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
 							<circle cx="-20" cy="-11" r="11" />
 							<circle cx="20" cy="-11" r="11" />
@@ -243,10 +271,43 @@
 						<!-- Feu arrière, sur le hauban : visible seulement la nuit. -->
 						<circle class="night" cx="-11" cy="-25.3" r="3.8" fill="var(--scene-rear-glow)" />
 						<rect class="night" x="-12.3" y="-26.5" width="2.6" height="2.4" rx="0.8" fill="var(--scene-rear)" />
+						<!--
+							Côté visible, devant le cadre. À l'arrêt, le pied passe de la pédale au sol : de la
+							selle, la jambe est un peu courte, chaque segment est donc doublé d'une copie qui
+							coulisse le long de son axe (.slide). Les attributs `transform` fixent la pose sans
+							les fonctions trigonométriques du CSS.
+						-->
+						<circle cx="-2" cy="-12" r="2.6" fill="var(--scene-bike)" />
+						<g class="pedals near" fill="none" stroke="var(--scene-bike)" stroke-linecap="round" transform="translate(-2 -12)">
+							<g class="crank" transform="rotate(180)">
+								<line x2="4.5" y2="0" stroke-width="1.8" />
+								<g transform="translate(4.5 0)">
+									<line class="pedal" x1="-2.2" x2="2.2" y1="0" y2="0" stroke-width="1.8" transform="rotate(-180)" />
+								</g>
+							</g>
+						</g>
+						<g class="leg near" fill="none" stroke="var(--scene-rider)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(-8 -35)">
+							<g class="thigh" transform="rotate(57.56)">
+								<line x2="14.87" y2="0" />
+								<g class="slide">
+									<line x2="14.87" y2="0" />
+									<g transform="translate(14.87 0)">
+										<g class="shin" transform="rotate(82.45)">
+											<line x2="12.37" y2="0" />
+											<g class="slide">
+												<line x2="12.37" y2="0" />
+												<g transform="translate(12.37 0)">
+													<line class="foot" x2="5.2" y2="0" stroke-width="3" transform="rotate(-122.0)" />
+												</g>
+											</g>
+										</g>
+									</g>
+								</g>
+							</g>
+						</g>
 						<g fill="none" stroke="var(--scene-rider)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
 							<!-- Bras qui reste sur le guidon (épaule, coude, main), derrière le buste. -->
 							<polyline points="6,-50 11,-41 19,-37" />
-							<polyline points="-8,-35 2,-24 -1,-12" />
 							<polyline points="-8,-35 6,-52" />
 						</g>
 						<circle cx="10" cy="-60" r="6.5" fill="var(--scene-rider)" />
@@ -321,6 +382,88 @@
 
 		:global(html[data-section='contact']:not([data-reduced-motion])) :is(.sky-layer, .layer) {
 			translate: 0 var(--depth-offset, 0px);
+		}
+	}
+
+	/*
+	 * Pédalage : l'angle du pédalier (--crank) découle de la position du vélo, donc sans animation
+	 * propre ; un tour pour trois tours de roue environ. Au sommet où il s'arrête, les pédales
+	 * sont à l'horizontale, celle du côté opposé devant, prête à pousser. Chaque jambe suit sa pédale : hanche (-8, -35) et cheville connues,
+	 * la cuisse (--a) et le tibia (--b) donnent l'angle du genou. --ground (0 à 1) amène le pied
+	 * du côté visible de la pédale au sol.
+	 */
+	.rider-slope {
+		--ground: 1;
+		--crank: calc(180deg + 1740deg * tan(atan2(var(--x) - var(--left-start), 1000px)));
+	}
+
+	/* Sur la frise du Profil, il roule : pied sur la pédale. */
+	:global(html[data-section='profil'] .hero .rider) .rider-slope {
+		--ground: 0;
+	}
+
+	@supports (rotate: atan2(sin(1deg), hypot(1, 1))) {
+		.pedals,
+		.leg {
+			--angle: var(--crank);
+			--down: var(--ground);
+		}
+
+		.far {
+			--angle: calc(var(--crank) + 180deg);
+			--down: 0;
+		}
+
+		.crank,
+		.pedal,
+		.thigh,
+		.shin,
+		.foot,
+		.slide {
+			transform-box: view-box;
+			transform-origin: 0 0;
+		}
+
+		.crank {
+			transform: rotate(var(--angle));
+		}
+
+		.pedal {
+			transform: rotate(calc(-1 * var(--angle)));
+		}
+
+		.leg {
+			--a: calc(14.87 + 3.65 * var(--down));
+			--b: calc(12.37 + 3.65 * var(--down));
+			/* Cheville depuis la hanche : au-dessus de la pédale, ou près du sol. */
+			--dx: calc((3 + 4.5 * cos(var(--angle))) * (1 - var(--down)) + 3.85 * var(--down));
+			--dy: calc((20.5 + 4.5 * sin(var(--angle))) * (1 - var(--down)) + 34.03 * var(--down));
+			--reach: hypot(var(--dx), var(--dy));
+			--thigh: calc(
+				atan2(var(--dy), var(--dx)) -
+					acos((var(--a) * var(--a) + var(--reach) * var(--reach) - var(--b) * var(--b)) / (2 * var(--a) * var(--reach)))
+			);
+			--knee: calc(
+				180deg -
+					acos((var(--a) * var(--a) + var(--b) * var(--b) - var(--reach) * var(--reach)) / (2 * var(--a) * var(--b)))
+			);
+		}
+
+		.thigh {
+			transform: rotate(var(--thigh));
+		}
+
+		.shin {
+			transform: rotate(var(--knee));
+		}
+
+		.slide {
+			transform: translateX(calc(3.65px * var(--down)));
+		}
+
+		/* Pied légèrement incliné sur la pédale, presque à plat au sol à l'arrêt. */
+		.foot {
+			transform: rotate(calc(18deg + -10deg * var(--down) - var(--thigh) - var(--knee)));
 		}
 	}
 
@@ -523,6 +666,12 @@
 			animation-name: roll;
 		}
 
+		/* Pied sur la pédale pendant l'arrivée, puis posé à l'arrêt (3,1 à 3,5 s). */
+		.rider-slope {
+			animation: foot-down 400ms cubic-bezier(0.3, 0, 0.2, 1) 3.1s backwards;
+			transition: --ground 300ms ease;
+		}
+
 		/*
 		 * Déjà jouées dans la session (retour arrière, nouvelle visite de l’accueil) :
 		 * décor fixe directement (`data-scene-played`, posé avant le rendu par `index.astro`).
@@ -623,6 +772,13 @@
 		from {
 			--rider-x: -140px;
 			transform: translateX(-140px);
+		}
+	}
+
+	/* Du pied sur la pédale au pied à terre. */
+	@keyframes foot-down {
+		from {
+			--ground: 0;
 		}
 	}
 

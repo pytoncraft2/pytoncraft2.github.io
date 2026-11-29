@@ -178,3 +178,16 @@ html[data-theme='dark'] {
   inherits: true;
   initial-value: 0px;
 }
+
+/* Pédalier (angle) et pied posé au sol (0 à 1) du cycliste : HeroScene */
+@property --crank {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 180deg;
+}
+
+@property --ground {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
