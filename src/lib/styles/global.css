@@ -148,6 +148,12 @@ html:active-view-transition-type(project-next)::view-transition-new(root) {
 	}
 }
 
+/* Bouton Paramètres : reste devant la barre de titre de l'étude de cas. Absente de l'accueil,
+ * celle-ci est ajoutée au-dessus des éléments déjà présents. */
+::view-transition-group(app-settings) {
+	z-index: 1;
+}
+
 ::view-transition-group(.project-frame),
 ::view-transition-group(.project-text),
 ::view-transition-group(.project-media) {

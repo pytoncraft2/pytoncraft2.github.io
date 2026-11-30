@@ -195,7 +195,6 @@
 		height: 0;
 		overflow: visible;
 		pointer-events: none;
-		view-transition-name: app-header;
 	}
 
 	.inner {
@@ -217,7 +216,10 @@
 		cursor: pointer;
 	}
 
+	/* Nom de transition sur le bouton et non sur `.header` : de hauteur nulle, celui-ci donnerait
+	   une capture vide, et le bouton disparaîtrait pendant la transition. */
 	.settings-button {
+		view-transition-name: app-settings;
 		pointer-events: auto;
 		width: 44px;
 		display: grid;
