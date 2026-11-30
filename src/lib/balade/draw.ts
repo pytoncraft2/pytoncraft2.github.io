@@ -1361,7 +1361,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			() => {
 				// Demi-tour sur place : le cycliste se retourne, sans jamais devenir invisible de profil.
 				if (facing < 0.99) ctx.scale(Math.sign(facing || 1) * Math.max(0.12, Math.abs(facing)), 1);
-				// Sous l'eau, le masque et le tuba restent alignés sur la tête.
+				// Sous l'eau, le buste reste droit.
 				// Au hourra, on se redresse sur le vélo.
 				const proud = game.vehicle === 'route' ? -0.75 : game.vehicle === 'jet' ? 0 : -0.4;
 				lean = game.phase === 'shore' ? proud : wet > 0.2 ? 0 : wanted;
@@ -1383,13 +1383,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					);
 					ctx.restore();
 				}
-				const masks: Partial<Record<VehicleId, Point>> = {
-						start: [10, -60],
-						mono: [1, -67],
-						skate: [6, -60]
-					},
-					mask = masks[game.vehicle];
-				if (wet > 0.2 && mask) {
+				// Posés sur la tête telle qu'elle vient d'être dessinée : ils oscillent avec elle.
+				const mask = face;
+				if (wet > 0.2) {
 					line(
 						[
 							[mask[0] + 1, mask[1] + 1],
