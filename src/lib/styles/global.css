@@ -217,6 +217,51 @@ html:active-view-transition-type(project-next)::view-transition-new(root) {
 }
 
 /*
+ * Entre l'accueil et une étude de cas, dans les deux sens, une disposition ne remplace l'autre
+ * (nombre de lignes différent) qu'une fois la fenêtre à mi-chemin : avec le fondu commun
+ * (260 ms dès le départ), les pastilles seraient en place avant elle.
+ */
+html:active-view-transition-type(project)::view-transition-old(.project-chips),
+html:active-view-transition-type(project)::view-transition-new(.project-chips) {
+	animation-duration: 80ms;
+	animation-delay: 160ms;
+	animation-timing-function: linear;
+}
+
+/* Au retour sur une fenêtre large, les pastilles ne sont pas rognées : leur groupe rétrécit
+ * avant que le bord de la fenêtre les atteigne. */
+@media (min-width: 64rem) {
+	html:active-view-transition-type(project-close)::view-transition-old(.project-chips),
+	html:active-view-transition-type(project-close)::view-transition-new(.project-chips) {
+		overflow: visible;
+	}
+}
+
+/*
+ * Titre, dans les deux sens : même texte, mais proportions différentes (taille et interligne). Les deux
+ * vues sont calées sur la largeur et centrées en hauteur pour que les lettres se superposent,
+ * avec un fondu court en même temps que celui des pastilles : sinon, le titre se dédouble.
+ */
+html:active-view-transition-type(project)::view-transition-old(.project-title),
+html:active-view-transition-type(project)::view-transition-new(.project-title) {
+	top: 50%;
+	height: auto;
+	transform: translateY(-50%);
+	animation-duration: 80ms;
+	animation-delay: 160ms;
+	animation-timing-function: linear;
+}
+
+/* Sur mobile, un titre long n'a pas le même nombre de lignes sur la carte et sur la page :
+ * échange net, sans superposition. */
+@media (max-width: 39.99rem) {
+	html:active-view-transition-type(project)::view-transition-old(.project-title),
+	html:active-view-transition-type(project)::view-transition-new(.project-title) {
+		animation-timing-function: step-end;
+	}
+}
+
+/*
  * Résumé : le texte et sa taille diffèrent entre la carte et l'étude de cas. Pas de mise à
  * l'échelle, et l'ancien s'efface avant que le nouveau apparaisse, sans superposition.
  */

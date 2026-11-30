@@ -111,6 +111,17 @@
 		width: fit-content;
 	}
 
+	/*
+	 * 1px de hauteur en plus, sans effet visible, pour que ces blocs changent de taille entre la
+	 * carte et l'étude de cas. À taille égale, Chrome anime leur déplacement sur le compositeur,
+	 * et le reste (largeur, hauteur) sur le fil principal : ils partent alors en avance.
+	 */
+	.card :global(.stack),
+	.card :global(.tags) {
+		padding-bottom: 1px;
+		margin-bottom: -1px;
+	}
+
 	.description {
 		margin: 0;
 		color: var(--text-secondary);
@@ -124,7 +135,7 @@
 
 	.card[data-transition] .title {
 		view-transition-name: var(--vt-title);
-		view-transition-class: project-text;
+		view-transition-class: project-text project-title;
 	}
 
 	.card[data-transition] .media {
