@@ -161,8 +161,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	let braked = 0,
 		effort = 0,
 		lean = 0,
-		/** Épaule du cycliste, posée par `drawVehicle` : le bras du salut en part. */
+		/** Épaule et tête du cycliste, posées par le dessin du corps : les bras du hourra s'y calent. */
 		shoulder: Point = [0, 0],
+		face: Point = [0, 0],
 		rush = 0,
 		kiteShow = 0,
 		ambient = -9;
@@ -227,12 +228,24 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		);
 	}
 	function head(x: number, y: number) {
+		face = [x, y];
 		disc(x, y, 6.5, col.rider);
 		ctx.beginPath();
 		ctx.arc(x, y - 1, 7.7, Math.PI, 0);
 		ctx.closePath();
 		ctx.fillStyle = col.helmet;
 		ctx.fill();
+	}
+	/** Hourra : les deux bras montent et descendent de part et d'autre de la tête (`up` de 0 à 1). */
+	function cheer(up: number) {
+		const [x, y] = face;
+		for (const side of [-1, 1]) {
+			line(
+				[shoulder, [x + side * (13 - up), y + 8 - up * 7], [x + side * (12 + up * 3), y - 5 - up * 11]],
+				3.5,
+				col.rider
+			);
+		}
 	}
 	/** Penche le buste autour des hanches : le véhicule, les pieds et les mains au guidon ne bougent pas. */
 	function bend(hx: number, hy: number) {
@@ -246,6 +259,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	function drawVehicle(kind: VehicleId, spin: number, withRider: boolean, t: number, crouch: number) {
 		ctx.lineCap = ctx.lineJoin = 'round';
 		const pedal = spin / 26;
+		// À l'arrivée, les bras quittent le guidon : ils sont dessinés levés (voir `cheer`).
+		const cheering = withRider && game.phase === 'shore';
 		if (['start', 'route', 'vtt'].includes(kind)) {
 			const low = kind === 'route' ? 7 : 0,
 				foot = (p: number): Point => [-2 + Math.cos(p) * 4.5, -12 + Math.sin(p) * 4.5];
@@ -302,7 +317,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				const body = bend(-8, -35);
 				shoulder = body(6 + low, -50 + low);
 				line([[-8, -35], body(6 + low, -52 + low)], 3.5, col.rider);
-				line([body(6 + low, -50 + low), body(12 + low / 2, -41), [19, -37]], 3.5, col.rider);
+				if (!cheering)
+					if (!cheering) line([body(6 + low, -50 + low), body(12 + low / 2, -41), [19, -37]], 3.5, col.rider);
 				head(...body(10 + low, -60 + low));
 			}
 		} else if (kind === 'mono') {
@@ -331,7 +347,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				const body = bend(0, -41);
 				shoulder = body(sway, -57);
 				line([[0, -41], body(sway, -59)], 3.5, col.rider);
-				line([body(-13, -54 + sway), body(sway, -57), body(13, -54 - sway)], 3.5, col.rider);
+				if (!cheering) line([body(-13, -54 + sway), body(sway, -57), body(13, -54 - sway)], 3.5, col.rider);
 				head(...body(sway + 1, -67));
 			}
 		} else if (kind === 'skate' || kind === 'hover') {
@@ -374,7 +390,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				const body = bend(0, hip);
 				shoulder = body(4, hip - 17);
 				line([[0, hip], body(4, hip - 19)], 3.5, col.rider);
-				line([body(-9, hip - 10), body(4, hip - 17), body(16, hip - 11)], 3.5, col.rider);
+				if (!cheering) line([body(-9, hip - 10), body(4, hip - 17), body(16, hip - 11)], 3.5, col.rider);
 				head(...body(6, hip - 27));
 			}
 		} else if (kind === 'scoot') {
@@ -413,7 +429,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				const body = bend(-4, hip);
 				shoulder = body(1, hip - 17);
 				line([[-4, hip], body(1, hip - 19)], 3.5, col.rider);
-				line([body(1, hip - 17), body(8, hip - 9), [14, -44]], 3.5, col.rider);
+				if (!cheering) line([body(1, hip - 17), body(8, hip - 9), [14, -44]], 3.5, col.rider);
 				head(...body(4, hip - 27));
 			}
 		} else {
@@ -460,15 +476,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					3.5,
 					col.rider
 				);
-				line(
-					[
-						[2, y - 34],
-						[9, y - 26],
-						[15, y - 30]
-					],
-					3.5,
-					col.rider
-				);
+				if (!cheering)
+					line(
+						[
+							[2, y - 34],
+							[9, y - 26],
+							[15, y - 30]
+						],
+						3.5,
+						col.rider
+					);
 				head(4, y - 44);
 			}
 		}
@@ -1100,7 +1117,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			y - 2 - hop,
 			() => {
 				// Sous l'eau, le masque et le tuba restent alignés sur la tête.
-				lean = wet > 0.2 ? 0 : wanted;
+				// Au hourra, on se redresse sur le vélo.
+				const proud = game.vehicle === 'route' ? -0.75 : game.vehicle === 'jet' ? 0 : -0.4;
+				lean = game.phase === 'shore' ? proud : wet > 0.2 ? 0 : wanted;
 				if (cable) hanging(game.vehicle, still ? game.t : 0);
 				else {
 					ctx.save();
@@ -1112,7 +1131,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						game.spin,
 						true,
 						still ? game.t : 0,
-						wet > 0.2 ? 0 : Math.max(braked, rush, effort * 0.5, slope > 0.2 ? 0.8 : 0)
+						wet > 0.2 || game.phase === 'shore'
+							? 0
+							: Math.max(braked, rush, effort * 0.5, slope > 0.2 ? 0.8 : 0)
 					);
 					ctx.restore();
 				}
@@ -1160,10 +1181,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						);
 					}
 				if (game.phase === 'shore') {
-					// Le bras se lève devant la tête, à côté d'elle, quel que soit le véhicule.
-					const a = still ? Math.sin(game.rest * 9) * 4 : 0;
-					const [sx, sy] = shoulder;
-					line([shoulder, [sx + 12, sy - 5], [sx + 17 + a, sy - 22]], 3.5, col.rider);
+					cheer(still ? (1 + Math.sin(game.rest * 8)) / 2 : 1);
 				}
 				if (game.stopped && game.stopKind === 'foudre') {
 					ctx.globalAlpha = 0.6;
