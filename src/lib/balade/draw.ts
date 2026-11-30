@@ -361,6 +361,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				head(...body(10 + low, -60 + low));
 			}
 		} else if (kind === 'mono') {
+			// La jambe du côté opposé passe derrière la roue et la tige, l'autre devant.
+			const pedalAt = (p: number): Point => [Math.cos(p) * 5, -13 + Math.sin(p) * 5];
+			if (withRider) leg(0, -41, ...pedalAt(pedal + Math.PI), 14, 14);
 			wheel(0, 13, spin, 3);
 			line(
 				[
@@ -379,10 +382,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				'#b8438c'
 			);
 			if (withRider) {
-				const sway = Math.sin(t * 4) * 2,
-					f = (p: number): Point => [Math.cos(p) * 5, -13 + Math.sin(p) * 5];
-				leg(0, -41, ...f(pedal), 14, 14);
-				leg(0, -41, ...f(pedal + Math.PI), 14, 14);
+				const sway = Math.sin(t * 4) * 2;
+				leg(0, -41, ...pedalAt(pedal), 14, 14);
 				const body = bend(0, -41);
 				shoulder = body(sway, -57);
 				line([[0, -41], body(sway, -59)], 3.5, col.rider);
