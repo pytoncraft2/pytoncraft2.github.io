@@ -161,6 +161,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	let braked = 0,
 		effort = 0,
 		lean = 0,
+		/** Épaule du cycliste, posée par `drawVehicle` : le bras du salut en part. */
+		shoulder: Point = [0, 0],
 		rush = 0,
 		kiteShow = 0,
 		ambient = -9;
@@ -298,6 +300,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			if (withRider) {
 				leg(-8, -35, ...foot(pedal), 13.5, 13.5);
 				const body = bend(-8, -35);
+				shoulder = body(6 + low, -50 + low);
 				line([[-8, -35], body(6 + low, -52 + low)], 3.5, col.rider);
 				line([body(6 + low, -50 + low), body(12 + low / 2, -41), [19, -37]], 3.5, col.rider);
 				head(...body(10 + low, -60 + low));
@@ -326,6 +329,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				leg(0, -41, ...f(pedal), 14, 14);
 				leg(0, -41, ...f(pedal + Math.PI), 14, 14);
 				const body = bend(0, -41);
+				shoulder = body(sway, -57);
 				line([[0, -41], body(sway, -59)], 3.5, col.rider);
 				line([body(-13, -54 + sway), body(sway, -57), body(13, -54 - sway)], 3.5, col.rider);
 				head(...body(sway + 1, -67));
@@ -368,6 +372,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				leg(0, hip, -10, base - 2, 14, 14);
 				leg(0, hip, 9, base - 2, 14, 14);
 				const body = bend(0, hip);
+				shoulder = body(4, hip - 17);
 				line([[0, hip], body(4, hip - 19)], 3.5, col.rider);
 				line([body(-9, hip - 10), body(4, hip - 17), body(16, hip - 11)], 3.5, col.rider);
 				head(...body(6, hip - 27));
@@ -406,6 +411,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				leg(-4, hip, -10 - kick * 8, -10 - Math.max(0, kick) * 5, 14, 14);
 				leg(-4, hip, 2, -11, 13, 13);
 				const body = bend(-4, hip);
+				shoulder = body(1, hip - 17);
 				line([[-4, hip], body(1, hip - 19)], 3.5, col.rider);
 				line([body(1, hip - 17), body(8, hip - 9), [14, -44]], 3.5, col.rider);
 				head(...body(4, hip - 27));
@@ -438,6 +444,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.fillStyle = '#b84d45';
 			ctx.fillRect(-11, y - 35, 8, 20);
 			if (withRider) {
+				shoulder = [2, y - 34];
 				if (landed) {
 					leg(0, y - 18, -4, -1.75, 12.5, 12.5);
 					leg(0, y - 18, 3, -1.75, 12.5, 12.5);
@@ -1153,18 +1160,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						);
 					}
 				if (game.phase === 'shore') {
-					// Debout après le vol, l'épaule est un peu plus basse.
-					const low = game.vehicle === 'jet' ? 6 : 0;
-					const a = still ? Math.sin(game.rest * 9) * 5 : 0;
-					line(
-						[
-							[2, -48 + low],
-							[10, -60 + low],
-							[13 + a, -74 + low]
-						],
-						3.5,
-						col.rider
-					);
+					// Le bras se lève devant la tête, à côté d'elle, quel que soit le véhicule.
+					const a = still ? Math.sin(game.rest * 9) * 4 : 0;
+					const [sx, sy] = shoulder;
+					line([shoulder, [sx + 12, sy - 5], [sx + 17 + a, sy - 22]], 3.5, col.rider);
 				}
 				if (game.stopped && game.stopKind === 'foudre') {
 					ctx.globalAlpha = 0.6;
