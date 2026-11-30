@@ -21,6 +21,7 @@ export type GameEvent =
 	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
 	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
 	| { type: 'gallop' | 'unison' | 'charging' | 'leap' | 'short' | 'splash' }
+	| { type: 'sign' }
 	| { type: 'grove' | 'leave' | 'mount' | 'snore' | 'swim' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
 	| { type: 'road' | 'flight' | 'camp' | 'shore' | 'end' };
@@ -89,6 +90,8 @@ export type Game = {
 	places: string[];
 	/** Lieux dont l'objet a été ramassé : il ne réapparaît pas après un demi-tour. */
 	taken: string[];
+	/** Temps passé arrêté devant le panneau du lac, en secondes ; oublié en s'éloignant. */
+	reading: number;
 	meets: string[];
 	animal: AnimalState;
 	hasStars: boolean;
@@ -376,6 +379,7 @@ export function createGame(hasStars = false, friends = 0): Game {
 		stopKind: '',
 		places: [],
 		taken: [],
+		reading: 0,
 		meets: [],
 		animal: 'asleep',
 		hasStars,
@@ -532,6 +536,8 @@ export function arcY(x: number) {
 export const GROVE = { door: 330, from: -1760, to: -360, first: -540, gap: 92, bear: -1680, wake: 6 };
 /** Profondeur de l'ours à la nage : ses pattes sont dans l'eau, le cycliste reste au sec. */
 const SWIM = 52;
+/** Petit panneau au fond du lac : on le lit en s'arrêtant ou en se retournant devant, en monocycle seulement. */
+export const SIGN = { x: 3400, near: 75, pause: 2.6, text: 'Un arbre peut cacher une forêt…' };
 /** Place d'un animal dans la clairière, dans l'ordre du carnet. */
 export const groveSpot = (index: number) => GROVE.first - index * GROVE.gap;
 /** Durée du feu d'artifice avant l'écran de fin : tout est éteint quand il s'affiche. */
@@ -801,6 +807,7 @@ export function step(
 	const backward = reversing && reversible(g);
 	if (backward) braking = pushing = false;
 	const last = g.x,
+		heading = g.v < 0,
 		before = Math.max(g.x, g.reach),
 		weather = weatherAt(g.x),
 		wet = wetness(g),
@@ -835,7 +842,11 @@ export function step(
 		gain = 320;
 	} else if (pulled) gain = 220;
 	if (g.vehicle === 'bear' && g.lake) target *= 0.75;
-	if (braking) target = k.slow;
+	// Devant le panneau, le monocycle s'arrête vraiment. Une fois lu, freiner ne fait plus que ralentir :
+	// on ne peut pas y rester bloqué.
+	const atSign =
+		g.vehicle === 'mono' && wet > 0.5 && Math.abs(g.x - SIGN.x) < SIGN.near && g.reading < SIGN.pause;
+	if (braking) target = atSign ? 0 : k.slow;
 	if (backward) {
 		// Au retour, même allure qu'à l'aller : pente et vent jouent dans l'autre sens. Dans la clairière,
 		// il ralentit de lui-même, juste assez pour ne réveiller personne.
@@ -871,6 +882,17 @@ export function step(
 	if (g.v < 0 && g.x < g.floor) {
 		g.x = g.floor;
 		g.v = 0;
+	}
+	// On peut le relire en revenant, une fois qu'on s'en est éloigné.
+	if (Math.abs(g.x - SIGN.x) > SIGN.near + 40) g.reading = 0;
+	// Un demi-tour devant lui suffit aussi : en se retournant, on s'arrête forcément un instant.
+	if (atSign && g.reading < 0.5 && heading !== g.v < 0) {
+		g.reading = SIGN.pause;
+		g.events.push({ type: 'sign' });
+	} else if (atSign && braking && Math.abs(g.v) < 14) {
+		const before = g.reading;
+		g.reading += dt;
+		if (before < 0.5 && g.reading >= 0.5) g.events.push({ type: 'sign' });
 	}
 	if (!g.grove && g.floor && g.v < 0 && g.x <= GROVE.door) {
 		g.grove = true;

@@ -14,6 +14,7 @@ import {
 	LEAP,
 	LANDING,
 	SHOW,
+	SIGN,
 	WORD,
 	ZIP,
 	arcY,
@@ -666,6 +667,69 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			}
 		}
 		ctx.globalAlpha = 1;
+	}
+	/** Petit panneau de bois au fond du lac, usé : on devine deux lignes, on ne les lit qu'en s'arrêtant. */
+	function signpost() {
+		placed(SIGN.x, bedY(SIGN.x), () => {
+			line(
+				[
+					[0, 2],
+					[2, -30]
+				],
+				4,
+				'#5d4030'
+			);
+			placed(
+				2,
+				-36,
+				() => {
+					poly(
+						[
+							[-21, -11],
+							[20, -12],
+							[22, 10],
+							[-20, 12]
+						],
+						'#7a583d'
+					);
+					line(
+						[
+							[-14, -4],
+							[-3, -4.5]
+						],
+						1.6,
+						'#c9b49a'
+					);
+					line(
+						[
+							[2, -4.6],
+							[13, -5]
+						],
+						1.6,
+						'#c9b49a'
+					);
+					line(
+						[
+							[-13, 4],
+							[6, 3.5]
+						],
+						1.6,
+						'#c9b49a'
+					);
+				},
+				-0.09
+			);
+			const sway = reduced ? 0 : Math.sin(game.t * 1.5) * 3;
+			line(
+				[
+					[-15, 0],
+					[-15 + sway * 0.4, -10],
+					[-14 + sway, -20]
+				],
+				3,
+				'#3f8f78'
+			);
+		});
 	}
 	/** Dans la clairière : endormi on dirait une colline ; réveillé, il attend, couché. */
 	function restingBear(t: number) {
@@ -2073,6 +2137,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			);
 		}
 		ctx.globalAlpha = 1;
+		signpost();
 		const sand = shape.map(([x, y]): Point => [x, y + 1]);
 		line(sand, 7, '#e0cfa4');
 		for (let x = LAKE.from + 230; x < LAKE.to - 200; x += 41) {

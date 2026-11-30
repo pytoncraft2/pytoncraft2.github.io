@@ -14,6 +14,7 @@
 	} from '#lib/balade/notebook.js';
 	import {
 		CLIFF,
+		SIGN,
 		beat,
 		choose,
 		createGame,
@@ -284,6 +285,9 @@
 				);
 				break;
 			}
+			case 'sign':
+				say(`« ${SIGN.text} »`);
+				break;
 			case 'grove':
 				rememberGrove();
 				say('Une clairière secrète…');
@@ -328,7 +332,7 @@
 
 	type SimpleEvent = Exclude<
 		GameEvent['type'],
-		'place' | 'met' | 'fled' | 'back' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
+		'place' | 'met' | 'fled' | 'back' | 'sign' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
 	>;
 	const messages: Record<SimpleEvent, string> = {
 		kite: 'Cerf-volant ! Il s’ouvre vent dans le dos, avec →',

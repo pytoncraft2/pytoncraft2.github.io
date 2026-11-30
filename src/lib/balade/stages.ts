@@ -2,7 +2,7 @@
  * « À mon rythme » : le même voyage par étapes fixes, sans défilement ni réflexe. Les chemins, les
  * objets et le carnet sont ceux du jeu ; seule la vitesse n'entre plus en compte.
  */
-import { CLIFF, EDGE, GROVE, crossings, shapeOf, vehicles } from './rules.js';
+import { CLIFF, EDGE, GROVE, SIGN, crossings, shapeOf, vehicles } from './rules.js';
 import type { Ending, Extra, PathIndex, VehicleId } from './rules.js';
 
 export type Walk = {
@@ -92,7 +92,8 @@ function roadStory(index: number, vehicle: VehicleId, hasKite: boolean) {
 		if (vehicle === 'bear') return 'Un lac : l’ours le traverse à la nage, vous au sec sur son dos.';
 		return vehicle === 'hover'
 			? 'Un lac : l’hoverboard file à la surface, face au vent.'
-			: 'Un lac : il faut rouler au fond, parmi les poissons, à l’abri du vent.';
+			: 'Un lac : il faut rouler au fond, parmi les poissons, à l’abri du vent.' +
+					(vehicle === 'mono' ? ` Un petit panneau y est planté : « ${SIGN.text} »` : '');
 	}
 	if (index === 2) {
 		return hasKite
