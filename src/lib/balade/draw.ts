@@ -411,18 +411,21 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				head(...body(4, hip - 27));
 			}
 		} else {
-			const y = -14 + Math.sin(t * 3) * 3;
+			// Arrivé sur l'autre rive, il est debout au sol : jambes tendues, réacteur éteint.
+			const landed = withRider && game.phase === 'shore';
+			const y = landed ? -8 : -14 + Math.sin(t * 3) * 3;
 			// Flamme attachée au réacteur, donc penchée avec lui : longue quand on monte, courte sinon.
 			const thrust = withRider && game.phase === 'flight' ? (game.lifting ? 30 : 10) : 0;
 			const tip = y - 4 + thrust + Math.sin(t * (thrust ? 40 : 30)) * 3;
-			poly(
-				[
-					[-12, y - 15],
-					[-2, y - 15],
-					[-7, tip]
-				],
-				'#f2b45a'
-			);
+			if (!landed)
+				poly(
+					[
+						[-12, y - 15],
+						[-2, y - 15],
+						[-7, tip]
+					],
+					'#f2b45a'
+				);
 			if (thrust)
 				poly(
 					[
@@ -435,8 +438,13 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.fillStyle = '#b84d45';
 			ctx.fillRect(-11, y - 35, 8, 20);
 			if (withRider) {
-				leg(0, y - 18, -5, y - 1, 11, 11);
-				leg(0, y - 18, 1, y, 11, 11);
+				if (landed) {
+					leg(0, y - 18, -4, -1.75, 12.5, 12.5);
+					leg(0, y - 18, 3, -1.75, 12.5, 12.5);
+				} else {
+					leg(0, y - 18, -5, y - 1, 11, 11);
+					leg(0, y - 18, 1, y, 11, 11);
+				}
 				line(
 					[
 						[0, y - 18],
@@ -1145,12 +1153,14 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						);
 					}
 				if (game.phase === 'shore') {
+					// Debout après le vol, l'épaule est un peu plus basse.
+					const low = game.vehicle === 'jet' ? 6 : 0;
 					const a = still ? Math.sin(game.rest * 9) * 5 : 0;
 					line(
 						[
-							[2, -48],
-							[10, -60],
-							[13 + a, -74]
+							[2, -48 + low],
+							[10, -60 + low],
+							[13 + a, -74 + low]
 						],
 						3.5,
 						col.rider
