@@ -2,7 +2,7 @@
  * « À mon rythme » : le même voyage par étapes fixes, sans défilement ni réflexe. Les chemins, les
  * objets et le carnet sont ceux du jeu ; seule la vitesse n'entre plus en compte.
  */
-import { CLIFF, EDGE, crossings, shapeOf, vehicles } from './rules.js';
+import { CLIFF, EDGE, GROVE, crossings, shapeOf, vehicles } from './rules.js';
 import type { Ending, Extra, PathIndex, VehicleId } from './rules.js';
 
 export type Walk = {
@@ -38,6 +38,8 @@ export function startWalk(): Walk {
 /** Ce qu'on voit d'un chemin avant de le prendre. Le lieu reste une surprise s'il est inconnu. */
 export function describePath(walk: Walk, path: PathIndex, known: ReadonlySet<string>) {
 	const data = crossings[walk.index].paths[path];
+	if (walk.vehicle === 'bear')
+		return `En surface, à dos d’ours${known.has(data.place) ? `, vers ${data.place}` : ''}.`;
 	const extra = data.extra && !(data.extra === 'jet' ? walk.hasJet : walk.hasKite) ? data.extra : undefined;
 	const objects = vehicles[data.vehicle].name + (extra ? ` et ${extraNames[extra]}` : '');
 	const place = known.has(data.place) ? `, vers ${data.place}` : '';
@@ -61,18 +63,22 @@ function hazardStory(walk: Walk, path: PathIndex) {
 
 export function takePath(walk: Walk, path: PathIndex): Walk {
 	const data = crossings[walk.index].paths[path];
+	const bear = walk.vehicle === 'bear';
 	const story = [
 		hazardStory(walk, path),
-		`${data.place}, en ${vehicles[data.vehicle].name.toLowerCase()}. `,
+		bear
+			? `${data.place}, à dos d’ours. `
+			: `${data.place}, en ${vehicles[data.vehicle].name.toLowerCase()}. `,
 		data.extra === 'kite' && !walk.hasKite ? 'Un cerf-volant se plie dans le dos. ' : '',
 		data.extra === 'jet' ? 'Un jetpack servira plus loin. ' : '',
-		data.zip ? 'Une tyrolienne passe au-dessus des voiliers. ' : '',
+		data.zip && bear ? 'L’ours marche dans l’eau du port, sous la tyrolienne. ' : '',
+		data.zip && !bear ? 'Une tyrolienne passe au-dessus des voiliers. ' : '',
 		'Quelque chose dort un peu plus loin.'
 	].join('');
 	return {
 		...walk,
 		path,
-		vehicle: data.vehicle,
+		vehicle: bear ? 'bear' : data.vehicle,
 		hasKite: walk.hasKite || data.extra === 'kite',
 		hasJet: walk.hasJet || data.extra === 'jet',
 		places: [...walk.places, data.place],
@@ -83,6 +89,7 @@ export function takePath(walk: Walk, path: PathIndex): Walk {
 /** Route entre deux croisements, selon le véhicule et ce qu'on porte. */
 function roadStory(index: number, vehicle: VehicleId, hasKite: boolean) {
 	if (index === 1) {
+		if (vehicle === 'bear') return 'Un lac : l’ours le traverse à la nage, vous au sec sur son dos.';
 		return vehicle === 'hover'
 			? 'Un lac : l’hoverboard file à la surface, face au vent.'
 			: 'Un lac : il faut rouler au fond, parmi les poissons, à l’abri du vent.';
@@ -141,3 +148,19 @@ export function turnBack(walk: Walk, meets: ReadonlySet<string>, total: number):
 		story: `De retour au début, l’arbre est creux de ce côté. Il mène à une clairière secrète. ${company}`
 	};
 }
+
+/** L'ours se réveille quand assez d'animaux sont réunis dans la clairière. */
+export const canRide = (walk: Walk, meets: ReadonlySet<string>) =>
+	canTurnBack(walk) && meets.size >= GROVE.wake;
+
+export function rideBear(walk: Walk): Walk {
+	return {
+		...walk,
+		vehicle: 'bear',
+		story:
+			'Au fond de la clairière, la colline bouge : c’est un ours. Il se couche pour vous laisser monter, et vous ramène sur la route. Trop gros pour les galeries, il restera en surface.'
+	};
+}
+
+/** Chemins possibles : en surface seulement, à dos d'ours. */
+export const openPaths = (walk: Walk): readonly PathIndex[] => (walk.vehicle === 'bear' ? [0] : [0, 1, 2]);

@@ -31,10 +31,13 @@
 	} from '#lib/balade/rules.js';
 	import {
 		atCliff,
+		canRide,
 		canTurnBack,
 		describePath,
+		openPaths,
 		passAnimal,
 		pathNames,
+		rideBear,
 		startWalk,
 		takePath,
 		turnBack,
@@ -230,6 +233,11 @@
 		notebook = next;
 	}
 
+	function mountBear() {
+		walk = rideBear(walk);
+		showWalk();
+	}
+
 	function visitGrove() {
 		rememberGrove();
 		walk = turnBack(walk, notebook.meets, total);
@@ -244,12 +252,15 @@
 				say(
 					event.vehicle === 'mono'
 						? `${event.place} · Monocycle. Deux fois ← : demi-tour`
-						: `${event.place} · ${vehicles[event.vehicle].name}`
+						: event.vehicle === 'bear'
+							? `${event.place} · à dos d’ours`
+							: `${event.place} · ${vehicles[event.vehicle].name}`
 				);
 				break;
 			case 'met': {
 				const isNew = remember('meets', event.meet);
 				game.hasStars = notebook.meets.size === total;
+				game.friends = notebook.meets.size;
 				if (isNew) renderer?.raise(event.meet, performance.now());
 				say(
 					isNew && game.hasStars
@@ -323,6 +334,9 @@
 		road: 'La route d’étoiles',
 		flight: 'À vous de voler : ↑ pour monter',
 		leave: 'Retour sur la route',
+		mount: 'L’ours s’est réveillé. En route, sur son dos !',
+		snore: 'Un œil énorme s’ouvre, puis se referme…',
+		swim: 'L’ours nage',
 		camp: 'L’autre rive attendra…',
 		shore: 'Félicitations ! Vous voilà sur l’autre rive'
 	};
@@ -382,7 +396,7 @@
 	}
 
 	function begin() {
-		game = createGame(notebook.meets.size === total);
+		game = createGame(notebook.meets.size === total, notebook.meets.size);
 		fresh = 0;
 		nearCrossing = nearAnimal = -1;
 		toast = notice = '';
@@ -412,14 +426,14 @@
 	}
 
 	function openStart() {
-		game = createGame(notebook.meets.size === total);
+		game = createGame(notebook.meets.size === total, notebook.meets.size);
 		renderer?.reset();
 		void show('start');
 	}
 
 	// --- À mon rythme
 	function showWalk() {
-		game = createGame(notebook.meets.size === total);
+		game = createGame(notebook.meets.size === total, notebook.meets.size);
 		const { index, path, vehicle, hasKite, hasJet, places, meets } = walk;
 		Object.assign(game, { index, path: path ?? 0, vehicle, hasKite, hasJet, places, meets, x: walkX(walk), v: 0 });
 		game.raised = crossings[index]?.paths[path ?? 0].zip === true && path === 0;
@@ -707,16 +721,21 @@
 						{starCount >= total ? 'Suivre la route d’étoiles' : walk.hasJet ? 'S’envoler en jetpack' : 'Camper face à l’autre rive'}
 					</button>
 				{:else if walk.path === null}
-					{#each [0, 1, 2] as const as path (path)}
+					{#each openPaths(walk) as path (path)}
 						<button class="action" type="button" onclick={() => pickPath(path)}>
 							{describePath(walk, path, notebook.places)}
 						</button>
 					{/each}
 				{:else}
 					<button class="action primary" type="button" onclick={() => meetAnimal(true)}>Ralentir</button>
-					<button class="action" type="button" onclick={() => meetAnimal(false)}>Passer vite</button>
+					{#if walk.vehicle !== 'bear'}
+						<button class="action" type="button" onclick={() => meetAnimal(false)}>Passer vite</button>
+					{/if}
 					{#if canTurnBack(walk)}
 						<button class="action" type="button" onclick={visitGrove}>Faire demi-tour</button>
+						{#if notebook.grove && canRide(walk, notebook.meets)}
+							<button class="action" type="button" onclick={mountBear}>Monter sur l’ours de la clairière</button>
+						{/if}
 					{/if}
 				{/if}
 				<a class="action" href={homeHref}>Quitter</a>

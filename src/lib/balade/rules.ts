@@ -4,7 +4,7 @@
  * se passer, à lire puis vider par l'appelant.
  */
 
-export type VehicleId = 'start' | 'mono' | 'hover' | 'skate' | 'vtt' | 'route' | 'scoot' | 'jet';
+export type VehicleId = 'start' | 'mono' | 'hover' | 'skate' | 'vtt' | 'route' | 'scoot' | 'jet' | 'bear';
 export type Hazard = 'tronc' | 'verre';
 export type Extra = 'kite' | 'jet';
 /** 0 : surface, 1 : galerie courte, 2 : galerie profonde. */
@@ -19,7 +19,7 @@ export type GameEvent =
 	| { type: 'met' | 'fled' | 'back'; meet: string }
 	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
 	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
-	| { type: 'grove' | 'leave' }
+	| { type: 'grove' | 'leave' | 'mount' | 'snore' | 'swim' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
 	| { type: 'road' | 'flight' | 'camp' | 'shore' | 'end' };
 
@@ -103,6 +103,9 @@ export type Game = {
 	/** Dans la clairière secrète, et instant du dernier passage par l'arbre. */
 	grove: boolean;
 	doorAt: number;
+	/** Animaux du carnet : assez nombreux, ils réveillent l'ours. */
+	friends: number;
+	snored: boolean;
 	kiteOpen: boolean;
 	kiteUsed: boolean;
 	charge: number;
@@ -195,6 +198,17 @@ export const vehicles: Record<VehicleId, Vehicle> = {
 		brake: 1.3,
 		good: [],
 		bad: ['tronc', 'verre']
+	},
+	// Trouvé dans la clairière : rien ne l'arrête, mais il est trop gros pour les galeries.
+	bear: {
+		name: 'Ours',
+		wind: 1,
+		grip: 1,
+		top: 1.7,
+		push: 0.55,
+		brake: 0.9,
+		good: ['tronc', 'verre'],
+		bad: []
 	},
 	jet: {
 		name: 'Jetpack',
@@ -292,13 +306,14 @@ export function riderY(g: Game, x: number) {
 	const y = g.raised ? pathY(c, 0, x) : bedY(x);
 	if (!inLake(x)) return y;
 	if (g.vehicle === 'hover') return Math.min(y, LAKE.level);
+	if (g.vehicle === 'bear') return Math.min(y, LAKE.level + SWIM);
 	// Surf du skateboard : à la surface jusqu'à `surfTo`, puis il s'enfonce peu à peu.
 	const afloat = g.surfTo ? 1 - smooth((x - g.surfTo) / SURF.sink) : 0;
 	return y + (Math.min(y, LAKE.level) - y) * afloat;
 }
 /** Immersion, de 0 (à sec) à 1 (au fond). */
 export const wetness = (g: Game) =>
-	g.path || g.vehicle === 'hover' || !inLake(g.x)
+	g.path || g.vehicle === 'hover' || g.vehicle === 'bear' || !inLake(g.x)
 		? 0
 		: Math.max(0, Math.min(1, (riderY(g, g.x) - LAKE.level) / 70));
 export const onCable = (g: Game) => g.raised && g.x - crossings[g.index].x >= ZIP.from;
@@ -313,7 +328,7 @@ export function weatherAt(x: number) {
 	};
 }
 export const sheltered = (g: Game) => g.path > 0 && depthAt(g.path, g.x - crossings[g.index].x) > 40;
-export function createGame(hasStars = false): Game {
+export function createGame(hasStars = false, friends = 0): Game {
 	return {
 		phase: 'ride',
 		ending: '',
@@ -350,6 +365,8 @@ export function createGame(hasStars = false): Game {
 		retry: false,
 		grove: false,
 		doorAt: -9,
+		friends,
+		snored: false,
 		kiteOpen: false,
 		kiteUsed: false,
 		charge: 0,
@@ -370,13 +387,20 @@ export function createGame(hasStars = false): Game {
 const chosen = (g: Game, c: Crossing) => c.paths.some((p) => g.places.includes(p.place));
 export function nextPath(g: Game): PathIndex {
 	const c: Crossing | undefined = crossings[g.index];
-	if (!c || g.path || chosen(g, c)) return 0;
+	if (!c || g.path || g.vehicle === 'bear' || chosen(g, c)) return 0;
 	const local = g.x - c.x;
 	return local < -700 ? 0 : local < 0 ? 2 : local < shapes[1].from ? 1 : 0;
 }
 function canPick(g: Game, path: PathIndex) {
 	const c: Crossing | undefined = crossings[g.index];
-	return !!c && !g.path && !chosen(g, c) && g.x - c.x > -700 && g.x - c.x < shapes[path].from;
+	return (
+		!!c &&
+		!g.path &&
+		g.vehicle !== 'bear' &&
+		!chosen(g, c) &&
+		g.x - c.x > -700 &&
+		g.x - c.x < shapes[path].from
+	);
 }
 /** Réserve une galerie (la prochaine par défaut), ou annule la réservation. */
 export function choose(g: Game, path?: PathIndex) {
@@ -467,7 +491,9 @@ export function arcY(x: number) {
  * Passage secret : un arbre devant lequel on passe au début, creux quand on y revient en monocycle.
  * La clairière se trouve à gauche du départ, hors de vue ; on y entre par la droite.
  */
-export const GROVE = { door: 330, from: -1760, to: -360, first: -540, gap: 92 };
+export const GROVE = { door: 330, from: -1760, to: -360, first: -540, gap: 92, bear: -1680, wake: 6 };
+/** Profondeur de l'ours à la nage : ses pattes sont dans l'eau, le cycliste reste au sec. */
+const SWIM = 52;
 /** Place d'un animal dans la clairière, dans l'ordre du carnet. */
 export const groveSpot = (index: number) => GROVE.first - index * GROVE.gap;
 /** Durée du feu d'artifice avant l'écran de fin : tout est éteint quand il s'affiche. */
@@ -618,6 +644,7 @@ export function step(
 		target = Math.max(target, g.surgeV);
 		gain = 320;
 	} else if (pulled) gain = 220;
+	if (g.vehicle === 'bear' && g.lake) target *= 0.75;
 	if (braking) target = k.slow;
 	if (backward) target = g.x > g.floor ? REVERSE.speed : 0;
 	target = Math.min(target, 640);
@@ -655,10 +682,24 @@ export function step(
 		return;
 	}
 	if (g.grove) {
+		if (g.vehicle !== 'bear' && g.x <= GROVE.bear + 60) {
+			if (g.friends >= GROVE.wake) {
+				g.previous = g.vehicle;
+				g.vehicle = 'bear';
+				g.changed = g.t;
+				g.x = GROVE.bear;
+				g.v = 0;
+				g.floor = 0;
+				g.events.push({ type: 'mount' });
+			} else if (!g.snored) {
+				g.snored = true;
+				g.events.push({ type: 'snore' });
+			}
+		}
 		if (g.x >= GROVE.to) {
 			g.grove = false;
 			g.x = GROVE.door + 20;
-			g.floor = GROVE.door - 10;
+			g.floor = g.vehicle === 'bear' ? 0 : GROVE.door - 10;
 			g.doorAt = g.t;
 			g.events.push({ type: 'leave' });
 		}
@@ -695,7 +736,10 @@ export function step(
 		g.lake = inLake(g.x);
 		const reach = g.vehicle === 'skate' ? Math.min(SURF.max, (g.v - SURF.from) * SURF.stretch) : 0;
 		g.surfTo = g.lake && reach > 0 ? g.x + reach : 0;
-		if (g.lake) g.events.push({ type: g.vehicle === 'hover' ? 'skim' : g.surfTo ? 'surf' : 'dive' });
+		if (g.lake)
+			g.events.push({
+				type: g.vehicle === 'hover' ? 'skim' : g.vehicle === 'bear' ? 'swim' : g.surfTo ? 'surf' : 'dive'
+			});
 	}
 	if (surfs && !surfing(g) && g.lake) g.events.push({ type: 'dive' });
 	if (!c) return;
@@ -722,7 +766,7 @@ export function step(
 			}
 	const data = c.paths[g.path],
 		s = shapeOf(c, g.path);
-	if (data.zip && at(ZIP.pier)) g.raised = true;
+	if (data.zip && g.vehicle !== 'bear' && at(ZIP.pier)) g.raised = true;
 	if (g.raised && at(ZIP.from)) g.events.push({ type: 'zip' });
 	if (g.raised && at(ZIP.to)) {
 		g.raised = false;
@@ -743,7 +787,12 @@ export function step(
 			} else g.events.push({ type: 'careful', hazard: data.hazard });
 		}
 	}
-	if (at(s.object)) {
+	if (at(s.object) && g.vehicle === 'bear') {
+		// Il enjambe l'objet : le lieu est découvert, et l'on reste sur son dos.
+		g.animal = 'asleep';
+		g.places.push(data.place);
+		g.events.push({ type: 'place', place: data.place, vehicle: 'bear' });
+	} else if (at(s.object)) {
 		g.previous = g.vehicle;
 		g.vehicle = data.vehicle;
 		g.changed = g.t;
@@ -760,7 +809,8 @@ export function step(
 		g.events.push({ type: data.extra });
 	}
 	const local = g.x - c.x,
-		limit = g.vehicle === 'mono' ? k.calmMono : k.calm;
+		// Les animaux connaissent l'ours : ils ne le fuient pas.
+		limit = g.vehicle === 'bear' ? Infinity : g.vehicle === 'mono' ? k.calmMono : k.calm;
 	if (local >= s.zone && local < s.zone + 100 && g.animal !== 'fled' && g.animal !== 'met')
 		g.animal = g.v > limit ? 'alert' : 'asleep';
 	// Reculer assez loin laisse à l'animal enfui le temps de revenir se coucher.

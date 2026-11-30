@@ -145,7 +145,8 @@ const wheelbase: Record<VehicleId, number> = {
 	vtt: 40,
 	route: 40,
 	scoot: 42,
-	jet: 0
+	jet: 0,
+	bear: 110
 };
 
 /** Rend null si le navigateur ne fournit pas de contexte 2D. */
@@ -266,7 +267,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const pedal = spin / 26;
 		// À l'arrivée, les bras quittent le guidon : ils sont dessinés levés (voir `cheer`).
 		const cheering = withRider && game.phase === 'shore';
-		if (['start', 'route', 'vtt'].includes(kind)) {
+		if (kind === 'bear') {
+			drawBear(spin, t, withRider);
+		} else if (['start', 'route', 'vtt'].includes(kind)) {
 			const low = kind === 'route' ? 7 : 0,
 				foot = (p: number): Point => [-2 + Math.cos(p) * 4.5, -12 + Math.sin(p) * 4.5];
 			if (withRider) leg(-8, -35, ...foot(pedal + Math.PI), 13.5, 13.5);
@@ -520,6 +523,129 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					);
 				head(4, y - 44);
 			}
+		}
+	}
+	/** Patte d'ours : épaisse, articulée une fois, levée pendant qu'elle avance. */
+	function paw(x: number, phase: number, reach: number, color: string) {
+		const swing = Math.sin(phase),
+			lift = Math.max(0, Math.cos(phase));
+		const foot: Point = [x + swing * reach, -5 - lift * reach * 0.55];
+		line([[x, -44], [x + swing * reach * 0.35 + 4, -25 - lift * 5], foot], 19, color);
+		line([foot, [foot[0] + 8, foot[1]]], 12, color);
+	}
+	/** Ours : au pas les pattes alternent ; lancé, avant et arrière partent ensemble, au galop. */
+	function drawBear(spin: number, t: number, withRider: boolean) {
+		const fur = '#7a5640',
+			dark = '#5d4030',
+			swims = game.lake && game.phase === 'ride';
+		const gallop = withRider ? smooth((game.v - 170) / 90) : 0;
+		const pace = swims ? t * 5 : spin / (30 + gallop * 14);
+		const reach = withRider && (game.v > 5 || swims) ? 13 + gallop * 11 : 0;
+		const far = 0.5 + gallop * 0.35;
+		const bob = reach ? Math.sin(pace * 2) * (1.5 + gallop * 3) : Math.sin(t * 2) * 0.8;
+		const rock = reach ? Math.sin(pace) * gallop * 0.06 : 0;
+		const step = (n: number) => pace + n * Math.PI;
+		ctx.save();
+		ctx.translate(0, bob);
+		ctx.rotate(rock);
+		paw(-40, step(far), reach, dark);
+		paw(40, step(1 + far - gallop * 0.6), reach, dark);
+		// Corps : croupe, dos et épaules d'un seul tenant, puis la tête, basse.
+		ctx.fillStyle = fur;
+		ctx.beginPath();
+		ctx.ellipse(-30, -62, 38, 33, 0, 0, 7);
+		ctx.ellipse(2, -62, 52, 29, 0, 0, 7);
+		ctx.fill();
+		disc(36, -68, 33, fur);
+		disc(-68, -66, 7, fur);
+		const nod = Math.sin(pace) * (reach ? 2 : 0.5);
+		disc(56, -96 + nod, 8, dark);
+		disc(72, -101 + nod, 8, fur);
+		disc(68, -82 + nod, 23, fur);
+		ctx.beginPath();
+		ctx.ellipse(88, -74 + nod, 15, 10, 0.15, 0, 7);
+		ctx.fillStyle = '#a27c5e';
+		ctx.fill();
+		ctx.beginPath();
+		ctx.ellipse(100, -78 + nod, 5, 4, 0, 0, 7);
+		ctx.fillStyle = '#202030';
+		ctx.fill();
+		disc(77, -88 + nod, 2.6, '#202030');
+		line(
+			[
+				[90, -67 + nod],
+				[98, -68 + nod]
+			],
+			1.8,
+			'#202030'
+		);
+		paw(-34, step(0), reach, fur);
+		paw(46, step(1 - gallop * 0.6), reach, fur);
+		if (withRider) {
+			// Le cycliste, minuscule, assis derrière les épaules.
+			const hip = -97,
+				body = bend(-2, hip);
+			shoulder = body(2, hip - 17);
+			leg(-2, hip, 12, hip + 17, 13, 13);
+			line([[-2, hip], body(2, hip - 19)], 3.5, col.rider);
+			if (game.phase !== 'shore') line([body(2, hip - 17), body(10, hip - 8), [19, hip - 2]], 3.5, col.rider);
+			head(...body(5, hip - 27));
+		}
+		ctx.restore();
+	}
+	/** Dans la clairière : endormi on dirait une colline ; réveillé, il attend, couché. */
+	function restingBear(t: number) {
+		const awake = game.friends >= GROVE.wake,
+			near = Math.abs(game.x - GROVE.bear) < 260;
+		const breath = 1 + Math.sin(t * 1.4) * 0.025,
+			fur = '#7a5640',
+			dark = '#5d4030';
+		ctx.save();
+		ctx.scale(1, breath);
+		ctx.beginPath();
+		ctx.ellipse(-14, 0, 92, 82, 0, Math.PI, 0);
+		ctx.fillStyle = fur;
+		ctx.fill();
+		ctx.restore();
+		const up = awake ? -46 : -20;
+		disc(52, up - 20, 9, dark);
+		disc(72, up - 25, 9, fur);
+		disc(66, up, 28, fur);
+		ctx.beginPath();
+		ctx.ellipse(91, up + 8, 18, 12, 0.1, 0, 7);
+		ctx.fillStyle = '#a27c5e';
+		ctx.fill();
+		ctx.beginPath();
+		ctx.ellipse(106, up + 4, 5, 4, 0, 0, 7);
+		ctx.fillStyle = '#202030';
+		ctx.fill();
+		if (awake || (near && game.snored)) {
+			disc(78, up - 6, 5, '#fcf7f8');
+			disc(80, up - 6, 2.8, '#202030');
+		} else
+			line(
+				[
+					[72, up - 5],
+					[78, up - 3],
+					[84, up - 6]
+				],
+				2,
+				'#202030'
+			);
+		line(
+			[
+				[24, -8],
+				[88, -8]
+			],
+			17,
+			dark
+		);
+		if (!awake) {
+			ctx.font = '700 24px system-ui';
+			ctx.textAlign = 'center';
+			ctx.fillStyle = '#ffffff';
+			ctx.fillText('z', 112, up - 34 - Math.sin(t) * 4);
+			ctx.fillText('Z', 128, up - 56 - Math.sin(t) * 6);
 		}
 	}
 	function animal(name: string, state: AnimalState, t: number) {
@@ -1052,7 +1178,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 									'#bdf3ff'
 								);
 					});
-				const taken = game.x >= c.x + s.object && (i < game.index || here || game.places.includes(p.place));
+				const taken =
+					game.vehicle !== 'bear' &&
+					game.x >= c.x + s.object &&
+					(i < game.index || here || game.places.includes(p.place));
 				if (!(taken && game.places.includes(p.place)))
 					placed(c.x + s.object, y(s.object), () => {
 						ctx.globalAlpha = 0.35;
@@ -1418,7 +1547,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			for (let i = 0; i < 4; i += 1) {
 				const f = (game.t * 2.4 + i / 4) % 1;
 				ctx.globalAlpha = effort * 0.5 * (1 - f);
-				const dx = game.x - 24 - f * 34;
+				const dx = game.x - (game.vehicle === 'bear' ? 66 : 24) - f * 34;
 				disc(dx, riderY(game, dx) - 5 - f * 10 - (i % 2) * 3, 2 + f * 3.5, col.road);
 			}
 			ctx.globalAlpha = 1;
@@ -1945,6 +2074,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				}
 			});
 		});
+		// L'ours, ou le monocycle laissé à sa place quand on est parti sur son dos.
+		placed(GROVE.bear, groundY(GROVE.bear) - 2, () =>
+			game.vehicle === 'bear' ? placed(-60, 0, () => drawVehicle('mono', 0, false, 0, 0)) : restingBear(t)
+		);
 		for (let i = 0; i < 26; i += 1) {
 			const x = GROVE.to - 60 - ((i * 173) % (GROVE.to - GROVE.from - 80)) + Math.sin(t * 0.9 + i) * 14;
 			ctx.globalAlpha = 0.5 + Math.sin(t * 2 + i * 1.9) * 0.35;
