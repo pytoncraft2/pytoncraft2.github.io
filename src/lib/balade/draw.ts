@@ -1674,32 +1674,20 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				);
 				ctx.globalAlpha = 1;
 			}
-		// Poussière soulevée par l'effort, au sol et à sec seulement.
+		// Poussière au ras des roues, au sol et à sec : à l'accélération, et au freinage tant qu'il ralentit.
 		const grounded =
 			game.phase === 'ride' && !cable && wet < 0.2 && game.vehicle !== 'hover' && !surfing(game);
-		if (running && still && effort > 0.05 && grounded && !game.stopped) {
+		const skid = braked * smooth((game.v - 72) / 90);
+		const dust = Math.max(effort, skid);
+		if (running && still && dust > 0.05 && grounded && !game.stopped) {
+			const rear = Math.max(9, wheelbase[game.vehicle] / 2 + 4);
 			for (let i = 0; i < 4; i += 1) {
 				const f = (game.t * 2.4 + i / 4) % 1;
-				ctx.globalAlpha = effort * 0.5 * (1 - f);
-				const dx = game.x - (game.vehicle === 'bear' ? 66 : 24) - f * 34;
-				disc(dx, riderY(game, dx) - 5 - f * 10 - (i % 2) * 3, 2 + f * 3.5, col.road);
+				ctx.globalAlpha = dust * (0.5 + skid * 0.2) * (1 - f);
+				const dx = game.x - rear - f * 34;
+				disc(dx, riderY(game, dx) - 5 - f * 10 - (i % 2) * 3, 2 + f * (3.5 + skid * 2), col.road);
 			}
 			ctx.globalAlpha = 1;
-		}
-		// Traits de freinage, posés eux aussi sur le sol derrière le cycliste.
-		if (running && braking && !game.stopped && game.phase === 'ride' && !cable) {
-			for (const d of [12, 22, 32]) {
-				const bx = game.x - 30 - d,
-					by = riderY(game, bx);
-				line(
-					[
-						[bx, by - 4],
-						[bx - 6, by - 8 - d / 5]
-					],
-					2,
-					col.road
-				);
-			}
 		}
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		// Le passage par l'arbre se fait dans un bref fondu au noir.
