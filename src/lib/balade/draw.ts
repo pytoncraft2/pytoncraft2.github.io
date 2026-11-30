@@ -9,6 +9,7 @@ import {
 	EDGE,
 	FAR,
 	FLIGHT,
+	GROVE,
 	LAKE,
 	LANDING,
 	SHOW,
@@ -21,6 +22,7 @@ import {
 	defaults,
 	depthAt,
 	groundY,
+	groveSpot,
 	inLake,
 	onCable,
 	owns,
@@ -832,14 +834,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		}
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		// La nuit tombe jusqu'à la falaise ; l'aube se lève pendant l'envol.
-		const dusk =
-			smooth((game.x / CLIFF - 0.42) / 0.48) *
-			(1 -
-				0.3 *
-					smooth(
-						(game.x - CLIFF - (game.phase === 'stars' || game.ending === 'stars' ? 1500 : 300)) /
-							(game.phase === 'stars' || game.ending === 'stars' ? 1300 : 2300)
-					));
+		// Dans la clairière, il fait toujours nuit.
+		const dusk = game.grove
+			? 1
+			: smooth((game.x / CLIFF - 0.42) / 0.48) *
+				(1 -
+					0.3 *
+						smooth(
+							(game.x - CLIFF - (game.phase === 'stars' || game.ending === 'stars' ? 1500 : 300)) /
+								(game.phase === 'stars' || game.ending === 'stars' ? 1300 : 2300)
+						));
 		col = blend(dusk);
 		const scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560),
 			ahead = w / scale;
@@ -922,6 +926,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			surface: Point[] = [];
 		for (let x = left; x <= right; x += 12) surface.push([x, x > CLIFF && x < FAR ? bottom + 60 : bedY(x)]);
 		crossings.forEach((c) => decorSurface(c));
+		if (game.grove) groveBack(left, right, still);
+		else if (right > GROVE.door - 120 && left < GROVE.door + 120)
+			hollowTree(GROVE.door, smooth((0.2 - facing) / 0.9));
 		grass(left, right, still);
 		const soil = () => {
 			ctx.beginPath();
@@ -1346,7 +1353,13 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.globalAlpha = 1;
 		}
 		// Objets encore hors de l'écran : icônes au bord droit, pour choisir en connaissance de cause.
-		if (lower && !game.path && game.x > lower.x - 700 && game.x < lower.x + shapes[1].from) {
+		if (
+			lower &&
+			!game.path &&
+			!lower.paths.some((p) => game.places.includes(p.place)) &&
+			game.x > lower.x - 700 &&
+			game.x < lower.x + shapes[1].from
+		) {
 			([0, 1, 2] as const)
 				.filter((i) => lower.x + shapes[i].object > cam + ahead - 20 && (i !== 2 || game.x < lower.x))
 				.forEach((i) => {
@@ -1426,6 +1439,14 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			}
 		}
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		// Le passage par l'arbre se fait dans un bref fondu au noir.
+		const door = 1 - (game.t - game.doorAt) / 0.6;
+		if (door > 0) {
+			ctx.globalAlpha = Math.min(1, door);
+			ctx.fillStyle = '#0f1823';
+			ctx.fillRect(0, 0, w, h);
+			ctx.globalAlpha = 1;
+		}
 		risingStars(w, horizon, scale, cam, oy, now, still);
 	}
 	const starSize = (w: number, horizon: number) => Math.min(w / 400, horizon / 300, 1.9);
@@ -1787,6 +1808,149 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		poly([...top, ...floor.reverse()], '#2d9cc4');
 		ctx.globalAlpha = 1;
 		line(top, 3, '#2d9cc4');
+	}
+	/** Arbre du début : plein à l'aller, creux et éclairé quand le monocycle revient vers lui. */
+	function hollowTree(x: number, open: number) {
+		placed(x, groundY(x), () => {
+			poly(
+				[
+					[-15, 4],
+					[-11, -92],
+					[11, -92],
+					[15, 4]
+				],
+				'#6b5250'
+			);
+			disc(-30, -104, 34, col.tree);
+			disc(32, -106, 36, col.tree);
+			disc(0, -136, 46, col.tree);
+			if (open > 0.01) {
+				ctx.globalAlpha = open * 0.35;
+				disc(0, -22, 40, '#f2b45a');
+				ctx.globalAlpha = open;
+				ctx.beginPath();
+				ctx.ellipse(0, -2, 12, 46, 0, Math.PI, 0);
+				ctx.fillStyle = '#2a1f2b';
+				ctx.fill();
+				ctx.beginPath();
+				ctx.ellipse(1, -2, 7, 32, 0, Math.PI, 0);
+				ctx.fillStyle = '#f2b45a';
+				ctx.fill();
+				ctx.globalAlpha = 1;
+			}
+			// Le seul indice, à l'aller : un oiseau qui regarde vers la gauche.
+			if (game.grove) return;
+			placed(-46, -78, () => {
+				line(
+					[
+						[46, 8],
+						[-6, 6]
+					],
+					4,
+					'#6b5250'
+				);
+				ctx.beginPath();
+				ctx.ellipse(0, -2, 9, 6, 0.25, 0, 7);
+				ctx.fillStyle = '#d0475a';
+				ctx.fill();
+				disc(-7, -8, 5, '#d0475a');
+				poly(
+					[
+						[-11, -9],
+						[-17, -7],
+						[-11, -6]
+					],
+					'#f2b45a'
+				);
+				disc(-8, -9, 1, '#202030');
+			});
+		});
+	}
+	/** Clairière : le bois, le feu, les animaux rencontrés et les places de ceux qui manquent. */
+	function groveBack(left: number, right: number, still: number) {
+		const t = still ? game.t : 0;
+		for (let x = GROVE.from - 420; x < GROVE.to + 1100; x += 58) {
+			if (x < left - 60 || x > right + 60) continue;
+			const edge = x < GROVE.from + 60 || x > GROVE.to - 30;
+			const tall = (edge ? 190 : 120) + (Math.abs(x) % 7) * 12;
+			ctx.globalAlpha = edge ? 1 : 0.55;
+			placed(x, groundY(x), () =>
+				poly(
+					[
+						[0, -tall],
+						[-34, 0],
+						[34, 0]
+					],
+					col.tree
+				)
+			);
+			ctx.globalAlpha = 1;
+		}
+		hollowTree(GROVE.to + 24, 1);
+		const fire = (groveSpot(5) + groveSpot(6)) / 2;
+		placed(fire, groundY(fire) - 2, () => {
+			ctx.globalAlpha = 0.16;
+			disc(0, -20, 190, '#f2b45a');
+			disc(0, -14, 90, '#f2b45a');
+			ctx.globalAlpha = 1;
+			const f = Math.sin(t * 8) * 3;
+			poly(
+				[
+					[-13, 0],
+					[0, -34 - f],
+					[13, 0]
+				],
+				'#f2b45a'
+			);
+			poly(
+				[
+					[-7, 0],
+					[0, -18 + f],
+					[7, 0]
+				],
+				'#d0475a'
+			);
+			line(
+				[
+					[-16, 0],
+					[16, -5]
+				],
+				5,
+				'#6b5250'
+			);
+			line(
+				[
+					[16, 0],
+					[-16, -5]
+				],
+				5,
+				'#6b5250'
+			);
+		});
+		starNames.forEach((name, i) => {
+			const x = groveSpot(i);
+			if (x < left - 60 || x > right + 60) return;
+			placed(x, groundY(x) - 2, () => {
+				if (meets.has(name)) {
+					const loud = Math.abs(game.v) > defaults.calmMono && Math.abs(game.x - x) < 190;
+					animal(name, loud ? 'alert' : 'asleep', 0);
+				} else {
+					ctx.beginPath();
+					ctx.ellipse(0, -3, 22, 5, 0, 0, 7);
+					ctx.setLineDash([4, 5]);
+					ctx.lineWidth = 1.5;
+					ctx.strokeStyle = '#aacccc';
+					ctx.stroke();
+					ctx.setLineDash([]);
+				}
+			});
+		});
+		for (let i = 0; i < 26; i += 1) {
+			const x = GROVE.to - 60 - ((i * 173) % (GROVE.to - GROVE.from - 80)) + Math.sin(t * 0.9 + i) * 14;
+			ctx.globalAlpha = 0.5 + Math.sin(t * 2 + i * 1.9) * 0.35;
+			disc(x, groundY(x) - 40 - ((i * 37) % 110) + Math.sin(t * 1.3 + i * 2) * 8, 2.2, '#ffe27a');
+		}
+		ctx.globalAlpha = 1;
 	}
 	function grass(left: number, right: number, still: number) {
 		for (let x = Math.ceil(left / 34) * 34; x < right; x += 34) {

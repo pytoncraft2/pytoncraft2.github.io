@@ -31,11 +31,13 @@
 	} from '#lib/balade/rules.js';
 	import {
 		atCliff,
+		canTurnBack,
 		describePath,
 		passAnimal,
 		pathNames,
 		startWalk,
 		takePath,
+		turnBack,
 		walkEnding,
 		walkX
 	} from '#lib/balade/stages.js';
@@ -221,6 +223,19 @@
 		return true;
 	}
 
+	function rememberGrove() {
+		if (notebook.grove) return;
+		const next = { ...notebook, grove: true };
+		saveNotebook(next);
+		notebook = next;
+	}
+
+	function visitGrove() {
+		rememberGrove();
+		walk = turnBack(walk, notebook.meets, total);
+		showWalk();
+	}
+
 	/** Un lieu ou une rencontre est acquis aussitôt : quitter en chemin ne fait rien perdre. */
 	function handle(event: GameEvent) {
 		switch (event.type) {
@@ -245,6 +260,13 @@
 				);
 				break;
 			}
+			case 'grove':
+				rememberGrove();
+				say('Une clairière secrète…');
+				notice = starCount
+					? `Clairière secrète. ${[...notebook.meets].join(', ')} : ${starCount} animaux sur ${total} dorment autour d’un feu.`
+					: 'Clairière secrète. Un feu entouré de places vides : aucun animal rencontré pour l’instant.';
+				break;
 			case 'fled':
 				say(
 					reversible(game)
@@ -278,7 +300,7 @@
 
 	type SimpleEvent = Exclude<
 		GameEvent['type'],
-		'place' | 'met' | 'fled' | 'back' | 'stylish' | 'careful' | 'mishap' | 'end'
+		'place' | 'met' | 'fled' | 'back' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
 	>;
 	const messages: Record<SimpleEvent, string> = {
 		kite: 'Cerf-volant ! Il s’ouvre vent dans le dos, avec →',
@@ -300,6 +322,7 @@
 		mist: 'La brume renvoie vers le haut',
 		road: 'La route d’étoiles',
 		flight: 'À vous de voler : ↑ pour monter',
+		leave: 'Retour sur la route',
 		camp: 'L’autre rive attendra…',
 		shore: 'Félicitations ! Vous voilà sur l’autre rive'
 	};
@@ -692,6 +715,9 @@
 				{:else}
 					<button class="action primary" type="button" onclick={() => meetAnimal(true)}>Ralentir</button>
 					<button class="action" type="button" onclick={() => meetAnimal(false)}>Passer vite</button>
+					{#if canTurnBack(walk)}
+						<button class="action" type="button" onclick={visitGrove}>Faire demi-tour</button>
+					{/if}
 				{/if}
 				<a class="action" href={homeHref}>Quitter</a>
 			</div>
@@ -713,6 +739,12 @@
 						</span>
 					</li>
 				{/each}
+				{#if notebook.grove}
+					<li class="known">
+						<span class="stamp-name">La clairière</span>
+						<span class="stamp-detail">Lieu secret</span>
+					</li>
+				{/if}
 			</ul>
 			<div class="actions">
 				<button class="action primary" type="button" onclick={closeBook}>Fermer</button>

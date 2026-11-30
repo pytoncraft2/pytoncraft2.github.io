@@ -19,6 +19,7 @@ export type GameEvent =
 	| { type: 'met' | 'fled' | 'back'; meet: string }
 	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
 	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
+	| { type: 'grove' | 'leave' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
 	| { type: 'road' | 'flight' | 'camp' | 'shore' | 'end' };
 
@@ -99,6 +100,9 @@ export type Game = {
 	floor: number;
 	/** L'animal enfui est revenu : une seconde rencontre est possible. */
 	retry: boolean;
+	/** Dans la clairière secrète, et instant du dernier passage par l'arbre. */
+	grove: boolean;
+	doorAt: number;
 	kiteOpen: boolean;
 	kiteUsed: boolean;
 	charge: number;
@@ -344,6 +348,8 @@ export function createGame(hasStars = false): Game {
 		reach: 120,
 		floor: 0,
 		retry: false,
+		grove: false,
+		doorAt: -9,
 		kiteOpen: false,
 		kiteUsed: false,
 		charge: 0,
@@ -360,15 +366,17 @@ export function createGame(hasStars = false): Game {
 	};
 }
 /** Galerie que « Descendre » viserait, ou 0. */
+/** Un chemin choisi l'est pour de bon : en revenant, les autres galeries restent fermées. */
+const chosen = (g: Game, c: Crossing) => c.paths.some((p) => g.places.includes(p.place));
 export function nextPath(g: Game): PathIndex {
 	const c: Crossing | undefined = crossings[g.index];
-	if (!c || g.path) return 0;
+	if (!c || g.path || chosen(g, c)) return 0;
 	const local = g.x - c.x;
 	return local < -700 ? 0 : local < 0 ? 2 : local < shapes[1].from ? 1 : 0;
 }
 function canPick(g: Game, path: PathIndex) {
 	const c: Crossing | undefined = crossings[g.index];
-	return !!c && !g.path && g.x - c.x > -700 && g.x - c.x < shapes[path].from;
+	return !!c && !g.path && !chosen(g, c) && g.x - c.x > -700 && g.x - c.x < shapes[path].from;
 }
 /** Réserve une galerie (la prochaine par défaut), ou annule la réservation. */
 export function choose(g: Game, path?: PathIndex) {
@@ -455,6 +463,13 @@ export function arcY(x: number) {
 	const p = Math.max(0, Math.min(1, (x - EDGE) / (LANDING - EDGE)));
 	return groundY(EDGE) + (groundY(LANDING) - groundY(EDGE)) * p - 165 * Math.sin(Math.PI * p);
 }
+/**
+ * Passage secret : un arbre devant lequel on passe au début, creux quand on y revient en monocycle.
+ * La clairière se trouve à gauche du départ, hors de vue ; on y entre par la droite.
+ */
+export const GROVE = { door: 330, from: -1760, to: -360, first: -540, gap: 92 };
+/** Place d'un animal dans la clairière, dans l'ordre du carnet. */
+export const groveSpot = (index: number) => GROVE.first - index * GROVE.gap;
 /** Durée du feu d'artifice avant l'écran de fin : tout est éteint quand il s'affiche. */
 export const SHOW = 6,
 	WORD = 5.2;
@@ -544,7 +559,7 @@ function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lif
  */
 const REVERSE = { speed: -110, comeback: 60 };
 export const reversible = (g: Game) =>
-	g.vehicle === 'mono' && g.floor > 0 && g.phase === 'ride' && !g.stopped;
+	g.vehicle === 'mono' && g.floor !== 0 && g.phase === 'ride' && !g.stopped;
 export function step(
 	g: Game,
 	dt: number,
@@ -626,9 +641,28 @@ export function step(
 	g.v += Math.max(-loss * dt, Math.min(gain * dt, target - g.v));
 	g.x += g.v * dt;
 	g.spin += g.v * dt;
+	// Dans la clairière, la limite est le fond du bois.
 	if (g.v < 0 && g.x < g.floor) {
 		g.x = g.floor;
 		g.v = 0;
+	}
+	if (!g.grove && g.floor && g.v < 0 && g.x <= GROVE.door) {
+		g.grove = true;
+		g.x = GROVE.to - 20;
+		g.floor = GROVE.from;
+		g.doorAt = g.t;
+		g.events.push({ type: 'grove' });
+		return;
+	}
+	if (g.grove) {
+		if (g.x >= GROVE.to) {
+			g.grove = false;
+			g.x = GROVE.door + 20;
+			g.floor = GROVE.door - 10;
+			g.doorAt = g.t;
+			g.events.push({ type: 'leave' });
+		}
+		return;
 	}
 	g.reach = Math.max(g.reach, g.x);
 	// Avec le jetpack, on décolle sans s'arrêter ; sinon on s'arrête toujours avant le vide.
@@ -714,7 +748,8 @@ export function step(
 		g.vehicle = data.vehicle;
 		g.changed = g.t;
 		g.animal = 'asleep';
-		g.floor = data.vehicle === 'mono' ? g.x : 0;
+		// Pris en surface au premier croisement, il peut revenir jusqu'à l'arbre du début.
+		g.floor = data.vehicle !== 'mono' ? 0 : g.index === 0 ? GROVE.door - 10 : g.x;
 		g.retry = false;
 		g.places.push(data.place);
 		g.events.push({ type: 'place', place: data.place, vehicle: data.vehicle });

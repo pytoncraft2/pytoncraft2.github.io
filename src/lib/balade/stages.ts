@@ -128,3 +128,16 @@ export function walkX(walk: Walk) {
 	const crossing = crossings[walk.index];
 	return walk.path === null ? crossing.x - 260 : crossing.x + shapeOf(crossing, walk.path).zone - 60;
 }
+
+/** Le secret du monocycle : revenir sur ses pas jusqu'à l'arbre du début. */
+export const canTurnBack = (walk: Walk) => walk.index === 0 && walk.vehicle === 'mono' && walk.path !== null;
+
+export function turnBack(walk: Walk, meets: ReadonlySet<string>, total: number): Walk {
+	const company = meets.size
+		? `${[...meets].join(', ')} : ${meets.size} sur ${total} y dorment autour d’un feu.`
+		: 'Un feu y brûle, entouré de places vides : personne n’est encore venu.';
+	return {
+		...walk,
+		story: `De retour au début, l’arbre est creux de ce côté. Il mène à une clairière secrète. ${company}`
+	};
+}
