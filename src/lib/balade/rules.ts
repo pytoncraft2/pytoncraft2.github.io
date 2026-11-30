@@ -85,6 +85,8 @@ export type Game = {
 	stoppedFor: number;
 	stopKind: Hazard | 'foudre' | '';
 	places: string[];
+	/** Lieux dont l'objet a été ramassé : il ne réapparaît pas après un demi-tour. */
+	taken: string[];
 	meets: string[];
 	animal: AnimalState;
 	hasStars: boolean;
@@ -352,6 +354,7 @@ export function createGame(hasStars = false, friends = 0): Game {
 		stoppedFor: 1,
 		stopKind: '',
 		places: [],
+		taken: [],
 		meets: [],
 		animal: 'asleep',
 		hasStars,
@@ -801,6 +804,7 @@ export function step(
 		g.floor = data.vehicle !== 'mono' ? 0 : g.index === 0 ? GROVE.door - 10 : g.x;
 		g.retry = false;
 		g.places.push(data.place);
+		g.taken.push(data.place);
 		g.events.push({ type: 'place', place: data.place, vehicle: data.vehicle });
 	}
 	if (data.extra && at(s.extra) && !owns(g, data.extra)) {

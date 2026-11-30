@@ -1183,11 +1183,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 									'#bdf3ff'
 								);
 					});
-				const taken =
-					game.vehicle !== 'bear' &&
-					game.x >= c.x + s.object &&
-					(i < game.index || here || game.places.includes(p.place));
-				if (!(taken && game.places.includes(p.place)))
+				if (!game.taken.includes(p.place))
 					placed(c.x + s.object, y(s.object), () => {
 						ctx.globalAlpha = 0.35;
 						disc(0, -22, 33, '#ffe7a8');

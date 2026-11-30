@@ -435,7 +435,7 @@
 	function showWalk() {
 		game = createGame(notebook.meets.size === total, notebook.meets.size);
 		const { index, path, vehicle, hasKite, hasJet, places, meets } = walk;
-		Object.assign(game, { index, path: path ?? 0, vehicle, hasKite, hasJet, places, meets, x: walkX(walk), v: 0 });
+		Object.assign(game, { index, path: path ?? 0, vehicle, hasKite, hasJet, places, taken: places, meets, x: walkX(walk), v: 0 });
 		game.raised = crossings[index]?.paths[path ?? 0].zip === true && path === 0;
 		void show('walk');
 	}
