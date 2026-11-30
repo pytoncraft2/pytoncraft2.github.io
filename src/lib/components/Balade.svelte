@@ -75,7 +75,9 @@
 	let notebook = $state.raw<Notebook>(emptyNotebook());
 	const starCount = $derived(notebook.meets.size);
 	const placeCount = $derived(notebook.places.size);
-	let summary = $state.raw<{ title: string; lines: string[] }>({ title: '', lines: [] });
+	let endTitle = $state('');
+	/** Dernier voyage fait « À mon rythme » : « Recommencer » y revient. */
+	let walked = $state(false);
 
 	// État du jeu hors réactivité : il change à chaque image.
 	let game: Game = createGame();
@@ -309,7 +311,7 @@
 				say(event.hazard === 'verre' ? 'Crevaison ! Un coup de pompe…' : 'Aïe, le tronc ! On se relève…');
 				break;
 			case 'end':
-				finish(game.ending, game.places, game.meets);
+				finish(game.ending);
 				break;
 			case 'charging':
 				say(messages.charging);
@@ -362,39 +364,16 @@
 		shore: 'Félicitations ! Vous voilà sur l’autre rive'
 	};
 
-	function finish(ending: Ending, places: string[], meets: string[]) {
-		const plural = fresh > 1 ? 'nouveaux lieux' : 'nouveau lieu';
-		const title =
-			ending === 'stars'
-				? 'Votre voyage a tracé la route !'
-				: ending === 'jet'
-					? 'Vous avez atteint l’autre rive !'
-					: ending === 'leap'
-						? 'Un ours a sauté la falaise !'
-					: ending === 'swim'
-						? 'Un ours a traversé la brume à la nage !'
-					: fresh
-						? `Vous avez découvert ${fresh} ${plural} !`
-						: 'Belle balade !';
-		const lines = [places.join(' · ')];
-		if (ending && fresh) lines.push(`${fresh} ${plural} en chemin.`);
-		if (!ending) {
-			lines.push('L’autre rive vous attend. Il manque de quoi voler, ou assez d’étoiles pour tracer un chemin.');
-		}
-		lines.push(
-			meets.length
-				? `Rencontres : ${meets.join(', ')}.`
-				: 'Aucune rencontre : il fallait arriver plus doucement.'
-		);
-		const missing = allPaths.findIndex((path) => !notebook.meets.has(path.meet));
-		lines.push(
-			missing >= 0
-				? `Une étoile manque : ${pathNames[missing % 3].toLowerCase()}, au croisement ${Math.floor(missing / 3) + 1}.`
-				: ending === 'stars'
-					? 'Le ciel est complet.'
-					: 'Le ciel est complet : la route d’étoiles vous attend.'
-		);
-		summary = { title, lines };
+	const titles: Record<Exclude<Ending, ''>, string> = {
+		jet: 'L’autre rive !',
+		stars: 'La route d’étoiles !',
+		leap: 'Un ours a sauté la falaise !',
+		swim: 'Un ours a traversé la brume !'
+	};
+
+	function finish(ending: Ending) {
+		const found = fresh ? `${fresh} ${fresh > 1 ? 'lieux découverts' : 'lieu découvert'} !` : 'Belle balade !';
+		endTitle = ending ? titles[ending] : found;
 		void show('end');
 	}
 
@@ -421,6 +400,7 @@
 	}
 
 	function begin() {
+		walked = false;
 		game = createGame(notebook.meets.size === total, notebook.meets.size);
 		fresh = 0;
 		nearCrossing = nearAnimal = -1;
@@ -466,6 +446,7 @@
 	}
 
 	function beginWalk() {
+		walked = true;
 		fresh = 0;
 		walk = startWalk();
 		renderer?.reset();
@@ -495,7 +476,7 @@
 		} else {
 			game.phase = 'camp';
 		}
-		finish(ending, walk.places, walk.meets);
+		finish(ending);
 	}
 
 	function onDialogCancel(event: Event) {
@@ -685,15 +666,20 @@
 		>
 	</div>
 
-	{#snippet tapOption()}
-		<label class="option">
-			<input type="checkbox" bind:checked={tapMode} onchange={onTapMode} />
-			<span>Commandes par appui, sans maintenir</span>
-		</label>
+	{#snippet links()}
+		<div class="links">
+			{#if screen === 'start'}
+				<button type="button" onclick={reduced ? begin : beginWalk}>{reduced ? 'Commencer' : 'À mon rythme'}</button>
+			{:else if screen === 'pause'}
+				<button type="button" onclick={openStart}>Recommencer</button>
+			{/if}
+			<button type="button" onclick={openBook}>Carnet</button>
+			<a href={homeHref}>Quitter</a>
+		</div>
 	{/snippet}
 
 	<dialog
-		class={{ low: screen === 'walk' }}
+		class={{ low: screen === 'walk', card: screen === 'start' || screen === 'pause' || screen === 'end' }}
 		aria-labelledby="balade-title"
 		oncancel={onDialogCancel}
 		onclose={onDialogClose}
@@ -701,42 +687,31 @@
 	>
 		{#if screen === 'start'}
 			<h2 id="balade-title" class="ds-h2">La balade</h2>
-			<p>Un voyage à vélo, du matin à la nuit. Aucun chrono, aucun échec : des lieux à découvrir et un ciel à remplir.</p>
 			<ul class="keys">
-				<li><kbd>→</kbd> accélérer, <kbd>←</kbd> freiner : maintenir.</li>
-				<li><kbd>↓</kbd> ou toucher une galerie : prendre ce chemin et son objet.</li>
-				<li>Arriver doucement près d’un animal endormi pour le rencontrer.</li>
+				<li><kbd>←</kbd> Freiner</li>
+				<li><kbd>↓</kbd> Descendre</li>
+				<li><kbd>→</kbd> Accélérer</li>
 			</ul>
-			{#if reduced}
-				<p>Les animations sont réduites. Le jeu défile quand même ; « À mon rythme » avance par étapes fixes.</p>
-			{/if}
-			{@render tapOption()}
-			<div class="actions">
-				<button class={['action', { primary: !reduced }]} type="button" data-focus={reduced ? undefined : ''} onclick={begin}>Partir</button>
-				<button class={['action', { primary: reduced }]} type="button" data-focus={reduced ? '' : undefined} onclick={beginWalk}>À mon rythme</button>
-				<button class="action" type="button" onclick={openBook}>Carnet</button>
-				<a class="action" href={homeHref}>Quitter</a>
-			</div>
+			<button class="action primary wide" type="button" data-focus onclick={reduced ? beginWalk : begin}>
+				{reduced ? 'À mon rythme' : 'Commencer'}
+			</button>
+			{@render links()}
 		{:else if screen === 'pause'}
 			<h2 id="balade-title" class="ds-h2">Pause</h2>
-			{@render tapOption()}
-			<div class="actions">
-				<button class="action primary" type="button" data-focus onclick={play}>Reprendre</button>
-				<button class="action" type="button" onclick={openStart}>Recommencer</button>
-				<button class="action" type="button" onclick={openBook}>Carnet</button>
-				<a class="action" href={homeHref}>Quitter</a>
-			</div>
+			<button class="action primary wide" type="button" data-focus onclick={play}>Reprendre</button>
+			<label class="option">
+				<input type="checkbox" bind:checked={tapMode} onchange={onTapMode} />
+				<span>Appuyer sans maintenir</span>
+			</label>
+			{@render links()}
 		{:else if screen === 'end'}
-			<h2 id="balade-title" class="ds-h2" tabindex="-1" data-focus>{summary.title}</h2>
-			{#each summary.lines as line (line)}
-				<p>{line}</p>
-			{/each}
-			<p>Carnet : lieux {placeCount}/{total}, étoiles {starCount}/{total}.</p>
-			<div class="actions">
-				<button class="action primary" type="button" onclick={openStart}>Repartir</button>
-				<button class="action" type="button" onclick={openBook}>Carnet</button>
-				<a class="action" href={homeHref}>Quitter</a>
-			</div>
+			<h2 id="balade-title" class="ds-h2" tabindex="-1" data-focus>{endTitle}</h2>
+			<dl class="score">
+				<div><dt>Lieux</dt><dd>{placeCount}/{total}</dd></div>
+				<div><dt>Étoiles</dt><dd>{starCount}/{total}</dd></div>
+			</dl>
+			<button class="action primary wide" type="button" onclick={walked ? beginWalk : begin}>Recommencer</button>
+			{@render links()}
 		{:else if screen === 'walk'}
 			<h2 id="balade-title" class="ds-h3" tabindex="-1" data-focus>
 				{atCliff(walk) ? 'La falaise' : walk.path === null ? `Croisement ${walk.index + 1}` : crossings[walk.index].paths[walk.path].place}
@@ -921,6 +896,7 @@
 	}
 
 	.action:focus-visible,
+	.links > :focus-visible,
 	input:focus-visible {
 		outline: 3px solid var(--action-focus);
 		outline-offset: 2px;
@@ -971,6 +947,21 @@
 		font: 400 var(--text-body-m-size) / var(--text-body-m-line) var(--font-sans);
 	}
 
+	dialog.card {
+		width: min(100% - 2rem, 21rem);
+		padding: var(--spacing-6);
+		text-align: center;
+	}
+
+	dialog.card[open] {
+		display: grid;
+		gap: var(--spacing-4);
+	}
+
+	dialog.card > * {
+		margin: 0;
+	}
+
 	dialog::backdrop {
 		background: rgb(32 32 48 / 0.45);
 	}
@@ -994,18 +985,92 @@
 		outline: none;
 	}
 
+	.keys,
+	.score,
+	.links {
+		display: flex;
+		justify-content: center;
+		gap: var(--spacing-5);
+	}
+
 	.keys {
-		padding-left: var(--spacing-5);
+		padding: 0;
+		list-style: none;
+		color: var(--text-secondary);
+		font-size: var(--text-body-s-size);
+	}
+
+	.keys li {
+		display: grid;
+		justify-items: center;
+		gap: var(--spacing-1);
 	}
 
 	kbd {
-		font: inherit;
-		font-weight: 600;
+		display: grid;
+		place-items: center;
+		width: 2.25rem;
+		height: 2.25rem;
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-md);
+		color: var(--text-primary);
+		font: 600 var(--text-body-m-size) / 1 var(--font-sans);
+	}
+
+	.score {
+		margin: 0;
+	}
+
+	.score div {
+		display: grid;
+		justify-items: center;
+	}
+
+	.score dt {
+		order: 1;
+		color: var(--text-secondary);
+		font-size: var(--text-body-s-size);
+	}
+
+	.score dd {
+		margin: 0;
+		font: 600 1.5rem / 1.2 var(--font-heading);
+	}
+
+	.wide {
+		width: 100%;
+	}
+
+	.links {
+		flex-wrap: wrap;
+		column-gap: var(--spacing-5);
+		row-gap: 0;
+	}
+
+	.links > * {
+		min-height: 2.75rem;
+		display: inline-flex;
+		align-items: center;
+		padding: 0 var(--spacing-1);
+		border: 0;
+		border-radius: var(--radius-sm);
+		background: none;
+		color: var(--text-secondary);
+		font: 500 var(--text-label-m-size) / var(--text-label-m-line) var(--font-sans);
+		text-decoration: none;
+		cursor: pointer;
+	}
+
+	.links > :hover {
+		color: var(--text-primary);
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
 	}
 
 	.option {
 		display: flex;
 		align-items: center;
+		justify-content: center;
 		gap: var(--spacing-2);
 		min-height: 2.75rem;
 		cursor: pointer;
