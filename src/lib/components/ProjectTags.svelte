@@ -6,7 +6,7 @@
 	<ul
 		class="tags"
 		style:view-transition-name={transitionName}
-		style:view-transition-class={transitionName ? 'project-text' : undefined}
+		style:view-transition-class={transitionName ? 'project-text project-chips' : undefined}
 	>
 		{#each tags as tag (tag)}
 			<li>{tag}</li>

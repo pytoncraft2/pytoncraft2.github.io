@@ -134,17 +134,17 @@
 
 	.card[data-transition] :global(.stack) {
 		view-transition-name: var(--vt-stack);
-		view-transition-class: project-text;
+		view-transition-class: project-text project-chips;
 	}
 
 	.card[data-transition] :global(.tags) {
 		view-transition-name: var(--vt-tags);
-		view-transition-class: project-text;
+		view-transition-class: project-text project-chips;
 	}
 
 	.card[data-transition] .description {
 		view-transition-name: var(--vt-summary);
-		view-transition-class: project-text;
+		view-transition-class: project-text project-summary;
 	}
 
 	/* Bouton contouré, identique dans le carrousel et sur la page « Tous les projets ». */

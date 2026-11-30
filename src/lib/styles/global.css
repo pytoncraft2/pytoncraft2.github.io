@@ -205,6 +205,35 @@ html:active-view-transition-type(project-next)::view-transition-new(root) {
 	animation-timing-function: ease;
 }
 
+/*
+ * Technologies et tags : leurs pastilles ont la même taille sur la carte et sur l'étude de cas,
+ * seuls les retours à la ligne changent. Elles gardent leur taille réelle (`contain` les
+ * rétrécirait puis les agrandirait) ; une ligne en trop est rognée au lieu de couvrir la suite.
+ */
+::view-transition-old(.project-chips),
+::view-transition-new(.project-chips) {
+	overflow: clip;
+	object-fit: none;
+}
+
+/*
+ * Résumé : le texte et sa taille diffèrent entre la carte et l'étude de cas. Pas de mise à
+ * l'échelle, et l'ancien s'efface avant que le nouveau apparaisse, sans superposition.
+ */
+::view-transition-old(.project-summary),
+::view-transition-new(.project-summary) {
+	overflow: clip;
+	object-fit: none;
+}
+
+::view-transition-old(.project-summary) {
+	animation: page-fade-out 120ms ease-in both;
+}
+
+::view-transition-new(.project-summary) {
+	animation: page-fade-in 240ms ease-out 120ms both;
+}
+
 html.theme-transition,
 html.theme-transition *,
 html.theme-transition *::before,

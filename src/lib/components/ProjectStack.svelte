@@ -8,7 +8,7 @@
 		class="stack"
 		aria-label="Technologies"
 		style:view-transition-name={transitionName}
-		style:view-transition-class={transitionName ? 'project-text' : undefined}
+		style:view-transition-class={transitionName ? 'project-text project-chips' : undefined}
 	>
 		{#each stack as tech (tech)}
 			<li>{tech}</li>

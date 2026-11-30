@@ -42,7 +42,7 @@ const { id: slug, data } = project;
 				<ProjectTags tags={data.tags} transitionName={`project-${slug}-tags`} />
 				<div
 					class="brief"
-					style={`view-transition-name: project-${slug}-summary; view-transition-class: project-text;`}
+					style={`view-transition-name: project-${slug}-summary; view-transition-class: project-text project-summary;`}
 				>
 					{data.summary && <h2 class="brief-title ds-h3">En bref</h2>}
 					<p class="subtitle ds-body-l">{data.summary ?? data.description}</p>
