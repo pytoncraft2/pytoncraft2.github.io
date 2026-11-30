@@ -1,0 +1,1030 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>La balade · prototype</title>
+<style>
+	* { box-sizing: border-box; }
+	html, body { margin: 0; height: 100%; overflow: hidden; }
+	body { font: 16px/1.45 system-ui, sans-serif; background: #202030; color: #202030; }
+	canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+	button, summary { font: inherit; font-weight: 600; cursor: pointer; }
+	button { min-height: 44px; padding: 8px 18px; border: 2px solid #202030; border-radius: 12px; background: #fcf7f8; color: #202030; }
+	button[aria-pressed='true'] { background: #ffe7a8; }
+	:focus-visible { outline: 3px solid #f2b45a; outline-offset: 2px; }
+	.controls { position: fixed; left: 0; right: 0; bottom: 14px; display: flex; gap: 12px; justify-content: space-between; padding: 0 16px; pointer-events: none; }
+	.controls button { pointer-events: auto; flex: 0 1 190px; min-width: 0; padding: 8px 4px; min-height: 60px; user-select: none; -webkit-user-select: none; touch-action: none; }
+	.top { position: fixed; top: 12px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: start; gap: 12px; pointer-events: none; }
+	.top > * { pointer-events: auto; }
+	#vehicle { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+	.right { margin-left: auto; }
+	#toast { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 8px 16px; border-radius: 12px; background: #202030; color: #fcf7f8; text-align: center; }
+	#toast:empty { display: none; }
+	.right { display: flex; gap: 8px; align-items: start; }
+	details { background: #fcf7f8; border-radius: 12px; padding: 10px 14px; max-width: 270px; }
+	details[open] { max-height: calc(100vh - 110px); overflow: auto; }
+	label { display: block; font-size: 14px; margin-top: 8px; }
+	label input[type='range'] { width: 100%; display: block; }
+	.panel { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(32 32 48 / 0.55); overflow: auto; }
+	.panel[hidden] { display: none; }
+	.panel > div { max-width: 470px; padding: 24px; border-radius: 16px; background: #fcf7f8; }
+	h1, h2 { margin: 0 0 8px; line-height: 1.2; }
+	ul { padding-left: 20px; }
+	.row { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>
+</head>
+<body>
+<canvas id="view" aria-hidden="true"></canvas>
+<div class="top">
+	<p id="vehicle">Vélo</p>
+	<div class="right">
+		<details id="settings">
+			<summary>Réglages</summary>
+			<div id="ranges"></div>
+			<label><input type="checkbox" id="toggleBrake"> Commandes par appui (sans maintenir)</label>
+			<button id="erase" type="button">Effacer le carnet</button>
+		</details>
+		<button id="pause" type="button">Pause</button>
+	</div>
+</div>
+<p id="toast" role="status"></p>
+<div class="controls">
+	<button id="brake" type="button" aria-pressed="false">← Freiner</button>
+	<button id="down" type="button" aria-pressed="false">↓ Descendre</button>
+	<button id="push" type="button" aria-pressed="false">Accélérer →</button>
+</div>
+<div class="panel" id="start"><div>
+	<h1>La balade</h1>
+	<p>Prototype en formes simples : quatre croisements, du vent, de la pluie et un cerf-volant.</p>
+	<ul>
+		<li>↓ ou un appui sur une galerie : prendre ce chemin. Encore une fois : annuler.</li>
+		<li>→ (maintenu) : accélérer. ← (maintenu) : freiner.</li>
+		<li>Avec le jetpack : ↑ ou le bouton central (maintenu) pour monter.</li>
+		<li>Ni l’un ni l’autre : allure normale.</li>
+		<li>Sans rien faire, on reste en surface.</li>
+	</ul>
+	<button id="go" type="button">Partir</button>
+</div></div>
+<div class="panel" id="paused" hidden><div>
+	<h2>Pause</h2>
+	<button id="resume" type="button">Reprendre</button>
+</div></div>
+<div class="panel" id="end" hidden><div>
+	<h2 id="endTitle"></h2>
+	<p id="endList"></p>
+	<p id="endBook"></p>
+	<p id="endHint"></p>
+	<button id="again" type="button">Repartir</button>
+</div></div>
+
+<!-- Règles : aucun accès au DOM, pour pouvoir les simuler hors du navigateur. -->
+<script id="rules">
+const defaults = { cruise: 170, slow: 70, pull: 1.6, calm: 85, calmMono: 110, brake: 120, accel: 90, push: 110, coast: 45, relief: 0.5, safe: 95, mishap: 2 };
+const vehicles = {
+	start: { name: 'Vélo', wind: 0.85, grip: 0.8, top: 1.5, push: 1, brake: 1.4, good: [], bad: ['tronc', 'verre'] },
+	mono: { name: 'Monocycle', wind: 0.7, grip: 0.8, top: 1.3, push: 1.1, brake: 2.2, good: [], bad: ['tronc', 'verre'] },
+	hover: { name: 'Hoverboard', wind: 0.68, grip: 1, top: 1.75, push: 0.8, brake: 0.75, good: ['tronc', 'verre'], bad: [] },
+	skate: { name: 'Skateboard', wind: 0.8, grip: 0.6, top: 1.6, push: 0.9, brake: 1, good: ['verre'], bad: ['tronc'] },
+	vtt: { name: 'VTT', wind: 0.8, grip: 0.9, top: 1.45, push: 1.3, brake: 2, good: ['tronc'], bad: ['verre'] },
+	route: { name: 'Vélo de route', wind: 0.9, grip: 0.7, top: 1.9, push: 1, brake: 1, good: [], bad: ['tronc', 'verre'] },
+	scoot: { name: 'Trottinette', wind: 0.8, grip: 0.75, top: 1.55, push: 1.2, brake: 1.3, good: [], bad: ['tronc', 'verre'] },
+	jet: { name: 'Jetpack', wind: 0.85, grip: 1, top: 1.8, push: 1.5, brake: 1.2, good: ['tronc', 'verre'], bad: [] }
+};
+const LENGTH = 1942;
+// Chemins d'un croisement : 0 principal, 1 court, 2 profond (abscisses locales).
+const shapes = [
+	{ from: 0, to: LENGTH, ramp: 1, depth: 0, object: 760, zone: 1150, hazard: 0 },
+	{ from: 442, to: 1502, ramp: 400, depth: 85, object: 592, extra: 760, zone: 950, hazard: 537 },
+	{ from: 0, to: LENGTH, ramp: 560, depth: 170, object: 150, extra: 420, zone: 1000, hazard: 95 }
+];
+const crossings = [
+	{ x: 760, paths: [
+		{ vehicle: 'mono', place: 'Muret de pierre', meet: 'Renard' },
+		{ vehicle: 'hover', place: 'Rivière souterraine', meet: 'Loutre' },
+		{ vehicle: 'skate', place: 'Grande conduite', meet: 'Lucioles' }
+	] },
+	{ x: 760 + LENGTH + 1860, paths: [
+		{ vehicle: 'vtt', place: 'Forêt', meet: 'Cerf' },
+		{ vehicle: 'route', place: 'Village troglodyte', meet: 'Chat', hazard: 'tronc', extra: 'kite' },
+		{ vehicle: 'scoot', place: 'Grotte claire', meet: 'Chauve-souris', hazard: 'verre' }
+	] }
+];
+// Après le croisement 2 : grande plaine (vent arrière). Après le 3 : plaine d'orage, puis le 4.
+crossings.push({ x: 10360, paths: [
+	{ vehicle: 'skate', place: 'Port', meet: 'Héron', zone: 1300, zip: true },
+	{ vehicle: 'mono', place: 'Racines géantes', meet: 'Hérisson', hazard: 'tronc' },
+	{ vehicle: 'hover', place: 'Lac de cristal', meet: 'Salamandre', extra: 'kite' }
+] }, { x: 15500, paths: [
+	{ vehicle: 'vtt', place: 'Crête aux étoiles', meet: 'Chouette' },
+	{ vehicle: 'route', place: 'Vieux tunnel', meet: 'Blaireau' },
+	{ vehicle: 'scoot', place: 'Sous-bois de fougères', meet: 'Taupe', extra: 'jet' }
+] });
+// Au bout : la falaise, puis l'autre rive.
+const CLIFF = crossings[3].x + LENGTH + 900, FAR = CLIFF + 2400;
+const EDGE = CLIFF - 130, LANDING = FAR + 260;
+// Foudre : secondes de cerf-volant ouvert sous l'orage, comptées à partir de `wait`.
+const CHARGE = { wait: 0.8, crackle: 0.5, daring: 1.4, strike: 2, rest: 6 };
+const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+const groundY = (x) => 265 + 16 * Math.sin(x / 430);
+const depthAt = (path, local) => {
+	const s = shapes[path];
+	return s.depth * smooth((local - s.from) / s.ramp) * smooth((s.to - local) / s.ramp);
+};
+// Lac entre les croisements 1 et 2 : l'hoverboard le survole, les autres roulent au fond.
+const LAKE = { from: 2860, to: 3860, depth: 150, ramp: 400, level: 276 };
+const inLake = (x) => x > LAKE.from && x < LAKE.to;
+const bedY = (x) => groundY(x) + LAKE.depth * smooth((x - LAKE.from) / LAKE.ramp) * smooth((LAKE.to - x) / LAKE.ramp);
+// Tyrolienne du Port : ponton de `pier` à `from`, câble de `from` à `to` (abscisses locales).
+const ZIP = { pier: 800, from: 980, to: 1600, lift: 70, rise: 60, push: 15, brake: 120, max: 330 };
+function zipLift(local) {
+	if (local <= ZIP.pier || local >= ZIP.to) return 0;
+	if (local < ZIP.from) return ZIP.lift * smooth((local - ZIP.pier) / (ZIP.from - ZIP.pier));
+	const t = (local - ZIP.from) / (ZIP.to - ZIP.from);
+	return Math.max(0, ZIP.lift * (1 - t) - 14 * Math.sin(Math.PI * t));
+}
+function pathY(crossing, path, x) {
+	if (crossing && path) return groundY(x) + depthAt(path, x - crossing.x);
+	return bedY(x) - (crossing?.paths[0].zip ? zipLift(x - crossing.x) : 0);
+}
+/** Hauteur du cycliste : surface du lac en hoverboard, câble seulement si on y est monté. */
+function riderY(g, x) {
+	const c = crossings[g.index];
+	if (g.path) return pathY(c, g.path, x);
+	const y = g.raised ? pathY(c, 0, x) : bedY(x);
+	return g.vehicle === 'hover' && inLake(x) ? Math.min(y, LAKE.level) : y;
+}
+/** Immersion, de 0 (à sec) à 1 (au fond). */
+const wetness = (g) => (g.path || g.vehicle === 'hover' || !inLake(g.x) ? 0 : Math.max(0, Math.min(1, (bedY(g.x) - LAKE.level) / 70)));
+const onCable = (g) => g.raised && g.x - crossings[g.index].x >= ZIP.from;
+const band = (x, from, to, ramp = 300) => smooth((x - from) / ramp) * smooth((to - x) / ramp);
+/** Météo en surface : vent de -1 (face) à 1 (dos), pluie et orage de 0 à 1. */
+function weatherAt(x) {
+	return {
+		wind: band(x, 6504, 10004) + band(x, 12300, 15500) - band(x, 2960, 6400),
+		rain: band(x, 9900, 17400, 500),
+		storm: band(x, 12100, 17100)
+	};
+}
+const sheltered = (g) => g.path > 0 && depthAt(g.path, g.x - crossings[g.index].x) > 40;
+function createGame(config = defaults) {
+	return { config, phase: 'ride', ending: '', vy: 0, lifting: false, misted: false, y: 0, rest: 0, x: 120, v: 120, t: 0, path: 0, pick: 0, index: 0, vehicle: 'start', previous: 'start',
+		changed: -9, jumped: -9, boost: 0, stopped: 0, stopKind: '', places: [], meets: [], animal: 'asleep',
+		hasStars: false, raised: false, lake: false, hasKite: false, hasJet: false, kiteOpen: false, kiteUsed: false, charge: 0, told: 0, burn: 0, surge: 0, surgeV: 0, bolt: -9, boltX: 0, sky: 0, stoppedFor: 1, events: [], over: false, spin: 0 };
+}
+/** Galerie que « Descendre » viserait, ou 0. */
+function nextPath(g) {
+	const c = crossings[g.index];
+	if (!c || g.path) return 0;
+	const local = g.x - c.x;
+	return local < -700 ? 0 : local < 0 ? 2 : local < shapes[1].from ? 1 : 0;
+}
+function canPick(g, path) {
+	const c = crossings[g.index];
+	return !!c && !g.path && g.x - c.x > -700 && g.x - c.x < shapes[path].from;
+}
+function choose(g, path) {
+	if (g.pick && path === undefined) g.pick = 0;
+	else {
+		const wanted = path ?? nextPath(g);
+		if (wanted && canPick(g, wanted)) g.pick = g.pick === wanted ? 0 : wanted;
+	}
+}
+/** Mésaventure : de 1 à 2,5 s selon la vitesse. */
+function fall(g, kind) {
+	const hard = Math.max(0, Math.min(1, (g.v - g.config.safe) / 250));
+	g.stopped = g.stoppedFor = g.config.mishap * (0.5 + 0.75 * hard);
+	g.stopKind = kind; g.v = 0; g.surge = 0; g.kiteOpen = false;
+}
+/**
+ * Cerf-volant : ramassé comme un objet, il reste sur le dos et s'ajoute au véhicule. Il s'ouvre
+ * seul quand on accélère vent dans le dos et se replie dès qu'on lâche, freine ou s'abrite.
+ */
+function stepKite(g, dt, sprint, wind, storm) {
+	g.burn = Math.max(0, g.burn - dt);
+	const open = g.hasKite && sprint && wind > 0.3 && !g.burn;
+	if (open && !g.kiteOpen && !g.kiteUsed) { g.kiteUsed = true; g.events.push({ type: 'open' }); }
+	if (!open && g.kiteOpen && g.charge - CHARGE.wait >= CHARGE.daring) {
+		g.surge = 2; g.surgeV = Math.min(640, g.v * 1.15); g.charge = 0; g.told = 0;
+		g.bolt = g.t; g.boltX = g.x - 40;
+		g.events.push({ type: 'surge' });
+	}
+	g.kiteOpen = open;
+	if (!open) g.charge = Math.max(0, g.charge - dt * 1.5);
+	else if (storm > 0.5 && g.t - g.bolt > CHARGE.rest) g.charge += dt;
+	const charge = g.charge - CHARGE.wait;
+	if (charge < 0) g.told = 0;
+	if (charge >= 0 && g.told < 1) { g.told = 1; g.events.push({ type: 'charge' }); }
+	if (charge >= CHARGE.crackle && g.told < 2) { g.told = 2; g.events.push({ type: 'crackle' }); }
+	if (charge >= CHARGE.strike) {
+		g.bolt = g.t; g.boltX = g.x;
+		fall(g, 'foudre'); g.charge = 0; g.told = 0; g.burn = 4;
+		g.events.push({ type: 'struck' });
+	}
+}
+/** Annonce chaque changement de temps une seule fois. */
+function announce(g) {
+	const steps = [[3950, 'headwind'], [6550, 'tailwind'], [10050, 'rain'], [12250, 'storm'], [17350, 'clear']];
+	const next = steps[g.sky];
+	if (next && g.x >= next[0]) { g.sky += 1; g.events.push({ type: next[1] }); }
+}
+/** Forme d'un chemin, avec l'emplacement de rencontre propre à un lieu s'il en a un. */
+const shapeOf = (c, k) => (c.paths[k].zone ? { ...shapes[k], zone: c.paths[k].zone } : shapes[k]);
+/** Le cerf-volant et le jetpack s'ajoutent au véhicule et restent sur le dos. */
+const owns = (g, extra) => (extra === 'jet' ? g.hasJet : g.hasKite);
+/** Tracé de la route d'étoiles, de la falaise à l'autre rive. */
+function arcY(x) {
+	const p = Math.max(0, Math.min(1, (x - EDGE) / (LANDING - EDGE)));
+	return groundY(EDGE) + (groundY(LANDING) - groundY(EDGE)) * p - 165 * Math.sin(Math.PI * p);
+}
+/** Durée du feu d'artifice avant l'écran de fin : tout est éteint quand il s'affiche. */
+const SHOW = 11, WORD = 3.8;
+const FLIGHT = { lift: 300, gravity: 170, climb: 190, sink: 200, ceiling: -60, mist: 395, cruise: 200, fast: 390, slow: 45 };
+/** Vol libre : ↑ monte, → avance plus vite, ← ralentit. Rien n'est automatique, sauf les filets. */
+function stepFlight(g, dt, braking, pushing, lifting) {
+	const f = FLIGHT, past = g.x > FAR + 250;
+	g.lifting = lifting && !past;
+	// Passé le rivage, l'élan retombe pour se poser près du phare.
+	const target = braking || past ? f.slow : pushing ? f.fast : f.cruise;
+	g.v += Math.max(-170 * dt, Math.min(170 * dt, target - g.v));
+	g.vy = Math.max(-f.climb, Math.min(f.sink, g.vy + (g.lifting ? -f.lift : f.gravity) * dt));
+	g.x += g.v * dt;
+	g.y += g.vy * dt;
+	if (g.y < f.ceiling) { g.y = f.ceiling; g.vy = Math.max(0, g.vy); }
+	// Bord de départ : on glisse dessus tant qu'on ne l'a pas quitté.
+	if (g.x < CLIFF && g.y > groundY(g.x)) { g.y = groundY(g.x); g.vy = Math.min(0, g.vy); }
+	// Filets : la brume fait rebondir, et l'air remonte le long de l'autre rive.
+	if (g.x >= CLIFF && g.x < FAR && g.y > f.mist) { g.y = f.mist; g.vy = -165; if (!g.misted) { g.misted = true; g.events.push({ type: 'mist' }); } }
+	if (g.x > FAR - 14 && g.x < FAR + 30 && g.y > groundY(FAR) + 1) { g.x = FAR - 14; g.v = 0; g.vy = Math.min(g.vy, -120); }
+	else if (g.x >= FAR && g.y >= groundY(g.x)) { g.y = groundY(g.x); g.ending = 'jet'; g.phase = 'shore'; g.rest = SHOW; g.v = 0; g.lifting = false; g.events.push({ type: 'shore' }); }
+}
+function stepEnding(g, dt, braking, pushing, lifting) {
+	if (g.phase === 'flight') stepFlight(g, dt, braking, pushing, lifting);
+	else if (g.phase === 'stars') {
+		const target = braking ? g.config.slow : g.config.cruise * (pushing ? vehicles[g.vehicle].top : 1);
+		g.v += Math.max(-120 * dt, Math.min(120 * dt, target - g.v));
+		// L'arrivée ralentit toute seule.
+		g.v = Math.min(g.v, 70 + Math.sqrt(Math.max(0, 260 * (LANDING - g.x))));
+		g.x = Math.min(LANDING, g.x + g.v * dt);
+		g.spin += g.v * dt;
+		g.y = arcY(g.x);
+		if (g.x >= LANDING) { g.ending = 'stars'; g.phase = 'shore'; g.rest = SHOW; g.v = 0; g.events.push({ type: 'shore' }); }
+	} else if (g.phase === 'camp' || g.phase === 'shore') {
+		g.rest -= dt;
+		if (g.rest <= 0) { g.over = true; g.events.push({ type: 'end' }); }
+	}
+}
+/** Freiner l'emporte sur accélérer ; sans action, on revient à l'allure normale. */
+function step(g, dt, braking, pushing = false, lifting = false) {
+	if (g.over) return;
+	g.t += dt;
+	if (g.phase !== 'ride') { stepEnding(g, dt, braking, pushing, lifting); return; }
+	const k = g.config, v = vehicles[g.vehicle];
+	if (g.stopped > 0) {
+		g.stopped -= dt;
+		if (g.stopped <= 0) { g.stopped = 0; g.v = 40; }
+		return;
+	}
+	const before = g.x, weather = weatherAt(g.x), wet = wetness(g), cable = onCable(g), open = sheltered(g) || wet > 0.5 ? 0 : 1;
+	announce(g);
+	const wind = weather.wind * open, sprint = pushing && !braking;
+	stepKite(g, dt, sprint, wind, weather.storm);
+	if (g.stopped > 0) return;
+	const head = Math.max(0, -wind) * (1 - v.wind), grip = 1 - weather.rain * open * (1 - v.grip);
+	const c = crossings[g.index];
+	const slope = (riderY(g, g.x + 5) - riderY(g, g.x - 5)) / 10;
+	g.boost = Math.max(0, g.boost - dt * 45);
+	const pulled = g.kiteOpen;
+	g.surge = Math.max(0, g.surge - dt);
+	const gust = 1 + Math.max(0, wind) * 0.2 - head * (sprint ? 1 : 0.5);
+	let target = k.cruise * (sprint ? 1 + (v.top - 1) * (1 - 0.7 * wet) : 1) * (1 - 0.4 * wet) * gust * (1 + k.relief * slope) * (pulled ? k.pull : 1) + g.boost;
+	let gain = (sprint ? k.push * v.push : k.accel) * (1 - head);
+	if (g.surge > 0) { target = Math.max(target, g.surgeV); gain = 320; }
+	else if (pulled) gain = 220;
+	if (braking) target = k.slow;
+	target = Math.min(target, 640);
+	// Roue libre : sans freiner, l'élan ne se perd que lentement.
+	let loss = braking ? k.brake * v.brake * grip * (1 - 0.4 * slope) * (1 + 1.5 * wet) : k.coast + 200 * wet;
+	if (cable && !braking) { target = Math.max(g.v, ZIP.max); gain = ZIP.rise + (sprint ? ZIP.push : 0); }
+	else if (cable) loss = ZIP.brake * (1 - 0.3 * weather.rain);
+	g.v += Math.max(-loss * dt, Math.min(gain * dt, target - g.v));
+	g.x += g.v * dt;
+	g.spin += g.v * dt;
+	// Avec le jetpack, on décolle sans s'arrêter ; sinon on s'arrête toujours avant le vide.
+	if (!g.hasJet && !g.hasStars) g.v = Math.min(g.v, Math.sqrt(Math.max(0, 320 * (EDGE - g.x))) + 12);
+	if (g.x >= EDGE) {
+		g.x = EDGE; g.surge = 0; g.kiteOpen = false;
+		if (g.hasStars) { g.phase = 'stars'; g.y = groundY(g.x); g.events.push({ type: 'road' }); }
+		else if (g.hasJet) {
+			g.phase = 'flight'; g.previous = g.vehicle; g.vehicle = 'jet'; g.changed = g.t; g.y = groundY(g.x); g.vy = -150;
+			g.events.push({ type: 'flight' });
+		} else { g.v = 0; g.phase = 'camp'; g.rest = 5.5; g.events.push({ type: 'camp' }); }
+		return;
+	}
+	if (inLake(g.x) !== g.lake) {
+		g.lake = inLake(g.x);
+		if (g.lake) g.events.push({ type: g.vehicle === 'hover' ? 'skim' : 'dive' });
+	}
+	if (!c) return;
+	const at = (local) => before < c.x + local && g.x >= c.x + local;
+	if (!g.path) for (const path of [2, 1]) if (g.pick === path && at(shapes[path].from)) { g.path = path; g.pick = 0; }
+	const data = c.paths[g.path], s = shapeOf(c, g.path);
+	if (data.zip && at(ZIP.pier)) g.raised = true;
+	if (g.raised && at(ZIP.from)) g.events.push({ type: 'zip' });
+	if (g.raised && at(ZIP.to)) { g.raised = false; g.v = Math.min(g.v, 300); }
+	if (data.hazard && at(s.hazard)) {
+		const now = vehicles[g.vehicle];
+		if (now.good.includes(data.hazard)) {
+			if (!braking && g.v > 130) { g.boost = 55; g.jumped = g.t; g.events.push({ type: 'stylish', hazard: data.hazard }); }
+		} else if (now.bad.includes(data.hazard)) {
+			if (g.v > k.safe) { fall(g, data.hazard); g.events.push({ type: 'mishap', hazard: data.hazard }); }
+			else g.events.push({ type: 'careful', hazard: data.hazard });
+		}
+	}
+	if (at(s.object)) {
+		g.previous = g.vehicle; g.vehicle = data.vehicle; g.changed = g.t; g.animal = 'asleep';
+		g.places.push(data.place);
+		g.events.push({ type: 'place', place: data.place, vehicle: data.vehicle });
+	}
+	if (data.extra && at(s.extra) && !owns(g, data.extra)) {
+		g[data.extra === 'jet' ? 'hasJet' : 'hasKite'] = true;
+		g.events.push({ type: data.extra });
+	}
+	const local = g.x - c.x, limit = g.vehicle === 'mono' ? k.calmMono : k.calm;
+	if (local >= s.zone && local < s.zone + 100 && g.animal !== 'fled') g.animal = g.v > limit ? 'alert' : 'asleep';
+	if (at(s.zone + 100)) {
+		if (g.v <= limit) { g.animal = 'met'; g.meets.push(data.meet); g.events.push({ type: 'met', meet: data.meet }); }
+		else { g.animal = 'fled'; g.events.push({ type: 'fled', meet: data.meet }); }
+	}
+	if (at(s.to) || at(LENGTH)) {
+		g.path = 0;
+		if (local >= LENGTH) { g.index += 1; g.pick = 0; g.animal = 'asleep'; }
+	}
+}
+</script>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const canvas = $('view'), ctx = canvas.getContext('2d');
+const config = { ...defaults };
+// Carnet : gardé dans le navigateur si possible, sinon le temps de la page.
+const KEY = 'balade-prototype';
+const book = { places: new Set(), meets: new Set(), shore: false, road: false };
+// Étoile de chaque rencontre, puis forme du vélo : deux roues de quatre, quatre pour le cadre.
+const starNames = crossings.flatMap((c) => c.paths.map((p) => p.meet));
+// 0-3 roue arrière, 4-7 roue avant, 8 pédalier, 9 selle, 10 direction, 11 guidon ; 12 et 13, moyeux sans étoile.
+const bike = [[-82, 20], [-56, -6], [-30, 20], [-56, 46], [30, 20], [56, -6], [82, 20], [56, 46], [-4, 24], [-22, -32], [38, -32], [54, -44], [-56, 20], [56, 20]];
+const bikeLines = [[12, 8], [12, 9], [9, 8], [9, 10], [8, 10], [10, 13], [10, 11]];
+const starOrder = [1, 9, 6, 4, 2, 10, 8, 0, 5, 7, 11, 3];
+const starOf = (name) => starOrder[starNames.indexOf(name)];
+function load() {
+	try {
+		const saved = JSON.parse(localStorage.getItem(KEY));
+		if (!Array.isArray(saved?.places) || !Array.isArray(saved.meets)) return;
+		const all = crossings.flatMap((c) => c.paths);
+		book.places = new Set(all.map((p) => p.place).filter((n) => saved.places.includes(n)));
+		book.meets = new Set(all.map((p) => p.meet).filter((n) => saved.meets.includes(n)));
+		book.shore = saved.shore === true; book.road = saved.road === true;
+	} catch { /* carnet absent, abîmé ou stockage bloqué : on repart d'un carnet neuf */ }
+}
+function save() {
+	try { localStorage.setItem(KEY, JSON.stringify({ ...book, places: [...book.places], meets: [...book.meets] })); return true; } catch { return false; }
+}
+load();
+let stored = save(), fresh = 0;
+const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let game = createGame(config), running = false, last = 0, toastUntil = 0, view = null, braked = 0, rush = 0, kiteShow = 0, rising = [];
+
+const ranges = { cruise: ['Vitesse normale', 90, 300], slow: ['Vitesse en freinant', 30, 120], pull: ['Traction du cerf-volant', 1.1, 2.2], calm: ['Seuil des rencontres', 50, 160],
+	calmMono: ['Seuil en monocycle', 50, 180], brake: ['Puissance du frein', 40, 300], accel: ['Accélération', 30, 250],
+	push: ['Puissance de l’accélérateur', 40, 300], coast: ['Ralentissement en roue libre', 10, 150],
+	relief: ['Effet du relief', 0, 1], safe: ['Seuil des dangers', 60, 160] };
+for (const [key, [name, min, max]] of Object.entries(ranges)) {
+	const label = document.createElement('label'), input = document.createElement('input');
+	const show = () => { label.firstChild.textContent = `${name} : ${config[key]}`; };
+	label.append('', input);
+	label.prepend(document.createTextNode(''));
+	Object.assign(input, { type: 'range', min, max, step: key === 'relief' || key === 'pull' ? 0.1 : 5, value: config[key] });
+	input.addEventListener('input', () => { config[key] = Number(input.value); show(); });
+	$('ranges').append(label);
+	show();
+}
+
+const keys = { brake: { held: false, latched: false }, push: { held: false, latched: false }, lift: { held: false, latched: false } };
+const active = (id) => keys[id].held || keys[id].latched;
+const braking = () => active('brake'), pushing = () => active('push') && !braking();
+const lifting = () => active('lift');
+const release = () => { for (const k of Object.values(keys)) k.held = false; };
+const flip = (id) => { const on = !keys[id].latched; if (id !== 'lift') keys.brake.latched = keys.push.latched = false; keys[id].latched = on; };
+const unlatch = () => { for (const k of Object.values(keys)) k.latched = false; };
+function say(text) { $('toast').textContent = text; toastUntil = performance.now() + 2600; }
+function descend() { if (running) choose(game); }
+function setRunning(on) { running = on; release(); last = 0; }
+function pause() { if (!running) return; setRunning(false); $('paused').hidden = false; $('resume').focus(); }
+function begin() {
+	game = createGame(config); game.hasStars = book.meets.size === 12; rising = []; fresh = 0; unlatch();
+	$('start').hidden = $('end').hidden = true; $('toast').textContent = '';
+	setRunning(true); $('down').focus({ preventScroll: true });
+}
+$('go').onclick = $('again').onclick = begin;
+$('pause').onclick = pause;
+$('resume').onclick = () => { $('paused').hidden = true; setRunning(true); $('down').focus(); };
+// En vol, le bouton central se maintient pour monter ; sur la route, il choisit un chemin.
+const flying = () => game.phase === 'flight';
+$('down').onclick = (e) => {
+	if (!flying()) descend();
+	else if (running && ($('toggleBrake').checked || e.detail === 0)) flip('lift');
+};
+$('down').addEventListener('pointerdown', (e) => { if (flying() && !$('toggleBrake').checked) { keys.lift.held = true; $('down').setPointerCapture(e.pointerId); } });
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('down').addEventListener(type, () => { keys.lift.held = false; });
+$('down').addEventListener('contextmenu', (e) => e.preventDefault());
+for (const id of ['brake', 'push']) {
+	$(id).addEventListener('pointerdown', (e) => { if (!$('toggleBrake').checked) { keys[id].held = true; $(id).setPointerCapture(e.pointerId); } });
+	for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $(id).addEventListener(type, () => { keys[id].held = false; });
+	$(id).addEventListener('contextmenu', (e) => e.preventDefault());
+	// Au clavier ou au lecteur d'écran (detail 0), le bouton bascule toujours.
+	$(id).addEventListener('click', (e) => { if (running && ($('toggleBrake').checked || e.detail === 0)) flip(id); });
+}
+$('toggleBrake').onchange = () => { release(); unlatch(); };
+const arrows = { ArrowLeft: 'brake', ArrowRight: 'push', ArrowUp: 'lift' };
+addEventListener('keydown', (e) => {
+	if (!running || e.target.closest?.('details')) return;
+	if (e.key === 'ArrowDown') { e.preventDefault(); if (!e.repeat) descend(); }
+	else if (arrows[e.key]) {
+		e.preventDefault();
+		if (!$('toggleBrake').checked) keys[arrows[e.key]].held = true;
+		else if (!e.repeat) flip(arrows[e.key]);
+	} else if (e.key === 'Escape') pause();
+});
+addEventListener('keyup', (e) => { if (arrows[e.key]) keys[arrows[e.key]].held = false; });
+addEventListener('blur', release);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+canvas.addEventListener('pointerdown', (e) => {
+	const c = crossings[game.index];
+	if (!running || !c || !view) return;
+	const x = e.clientX / view.scale + view.cam, y = (e.clientY - view.oy) / view.scale;
+	let best = 0, distance = 52;
+	for (const path of [1, 2]) {
+		const local = x - c.x;
+		if (local < shapes[path].from || local > shapes[path].to || depthAt(path, local) < 18) continue;
+		const gap = Math.abs(y - (pathY(c, path, x) - 38));
+		if (gap < distance) { distance = gap; best = path; }
+	}
+	if (best) choose(game, best);
+});
+
+function finish() {
+	const shore = game.phase === 'shore';
+	const plural = fresh > 1 ? 'nouveaux lieux' : 'nouveau lieu';
+	$('endTitle').textContent = shore ? (game.ending === 'stars' ? 'Votre voyage a tracé la route !' : 'Vous avez atteint l’autre rive !') : fresh ? `Vous avez découvert ${fresh} ${plural} !` : 'Belle balade !';
+	const news = shore && fresh ? `${fresh} ${plural} en chemin. ` : shore ? '' : 'L’autre rive vous attend. Il manque de quoi voler, ou assez d’étoiles pour tracer un chemin. ';
+	$('endList').textContent = `${news}${game.places.join(' · ')}. ${game.meets.length ? `Rencontres : ${game.meets.join(', ')}.` : 'Aucune rencontre : il fallait arriver plus doucement.'}`;
+	$('endBook').textContent = `Carnet : lieux ${book.places.size}/12, étoiles ${book.meets.size}/12${stored ? '' : ' (perdu en rechargeant la page)'}.`;
+	const left = crossings.flatMap((c, i) => c.paths.map((p, k) => ({ ...p, where: `${['par la surface', 'par la galerie courte', 'par la galerie profonde'][k]}, au croisement ${i + 1}` }))).find((p) => !book.meets.has(p.meet));
+	$('endHint').textContent = left ? `Une étoile manque ${left.where}.` : game.ending === 'stars' ? 'Le ciel est complet.' : 'Le ciel est complet : la route d’étoiles vous attend.';
+	setRunning(false); $('end').hidden = false; $('again').focus();
+}
+$('erase').onclick = () => {
+	if (!confirm('Effacer le carnet : lieux et rencontres ?')) return;
+	Object.assign(book, { places: new Set(), meets: new Set(), shore: false, road: false });
+	stored = save();
+	if (running) pause();
+	$('paused').hidden = true; $('start').hidden = false;
+	game = createGame(config); $('go').focus();
+};
+/** Inscrit aussitôt dans le carnet : quitter en chemin ne fait rien perdre. */
+function remember(e) {
+	if (e.type === 'place') { if (!book.places.has(e.place)) fresh += 1; book.places.add(e.place); }
+	else if (e.type === 'met') {
+		e.fresh = !book.meets.has(e.meet);
+		book.meets.add(e.meet);
+		if (e.fresh) rising.push({ star: starOf(e.meet), at: performance.now() });
+		e.complete = e.fresh && book.meets.size === 12;
+		game.hasStars = book.meets.size === 12;
+	}
+	else if (e.type === 'shore') { book.shore = true; if (game.ending === 'stars') book.road = true; }
+	else return;
+	stored = save();
+}
+const texts = {
+	place: (e) => `${e.place} · ${vehicles[e.vehicle].name}`,
+	stylish: (e) => e.hazard === 'tronc' ? 'Par-dessus le tronc !' : 'Le verre ne lui fait rien !',
+	careful: (e) => e.hazard === 'tronc' ? 'Tronc franchi doucement' : 'Verre évité doucement',
+	mishap: (e) => e.hazard === 'verre' ? 'Crevaison ! Un coup de pompe…' : 'Aïe, le tronc ! On se relève…',
+	met: (e) => e.complete ? 'La constellation est complète !' : `${e.meet} : ${e.fresh ? `une étoile s’allume pour ce soir (${book.meets.size} sur 12)` : 'déjà dans le ciel'}`,
+	road: () => 'La route d’étoiles',
+	jet: () => 'Un jetpack ! Il servira plus loin',
+	flight: () => 'À toi de voler : ↑ pour monter',
+	mist: () => 'La brume te renvoie vers le haut',
+	camp: () => 'L’autre rive attendra…',
+	shore: () => 'Félicitations ! Vous voilà sur l’autre rive',
+	fled: (e) => `${e.meet} : parti, trop vite…`,
+	skim: () => 'L’hoverboard file sur l’eau',
+	dive: () => 'Plongée au fond du lac',
+	zip: () => 'Tyrolienne ! ← pour retenir',
+	headwind: () => 'Vent de face : les galeries sont à l’abri',
+	tailwind: () => 'Le vent tourne dans le dos',
+	rain: () => 'La pluie : ça freine moins bien',
+	storm: () => 'L’orage approche',
+	clear: () => 'Éclaircie',
+	kite: () => 'Cerf-volant ! Il s’ouvre vent dans le dos, avec →',
+	open: () => 'Le cerf-volant s’ouvre !',
+	charge: () => 'Le nuage s’assombrit…',
+	crackle: () => 'Ça crépite ! Lâche →',
+	struck: () => 'Foudroyé ! Le cerf-volant doit refroidir',
+	surge: () => 'Élan d’orage !'
+};
+
+// --- Dessin ---
+const day = { top: '#eee9ec', low: '#d4e9ea', far: '#bcdada', mid: '#93c9bd', near: '#62ab97', ground: '#8a7468', cave: '#c9b8aa', road: '#39304a', rider: '#39304a', bike: '#202030', helmet: '#1d7383', tree: '#3f8f78' };
+const night = { top: '#0f1823', low: '#0d2036', far: '#163a5c', mid: '#10304e', near: '#0b2540', ground: '#0f0f14', cave: '#26313d', road: '#aacccc', rider: '#d0d0d0', bike: '#aacccc', helmet: '#aacccc', tree: '#0d3838' };
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => `rgb(${rgb(a).map((n, i) => Math.round(n + (rgb(b)[i] - n) * t)).join(' ')})`;
+let col = day;
+const line = (points, width, color) => { ctx.beginPath(); points.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.lineWidth = width; ctx.strokeStyle = color; ctx.stroke(); };
+const disc = (x, y, r, color) => { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = color; ctx.fill(); };
+const poly = (points, color) => { ctx.beginPath(); points.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.closePath(); ctx.fillStyle = color; ctx.fill(); };
+function wheel(x, r, spin, width = 2.5) {
+	ctx.beginPath(); ctx.arc(x, -r, r, 0, 7); ctx.lineWidth = width; ctx.strokeStyle = col.bike; ctx.stroke();
+	for (let i = 0; i < 3; i += 1) {
+		const a = spin / r + (i * Math.PI) / 3, dx = Math.cos(a) * r, dy = Math.sin(a) * r;
+		line([[x - dx, -r - dy], [x + dx, -r + dy]], 0.8, col.bike);
+	}
+}
+function leg(hx, hy, fx, fy, a, b) {
+	const d = Math.min(a + b - 0.1, Math.hypot(fx - hx, fy - hy));
+	const angle = Math.atan2(fy - hy, fx - hx) - Math.acos(Math.max(-1, Math.min(1, (a * a + d * d - b * b) / (2 * a * d))));
+	line([[hx, hy], [hx + Math.cos(angle) * a, hy + Math.sin(angle) * a], [fx, fy], [fx + 5, fy]], 3.5, col.rider);
+}
+function head(x, y) {
+	disc(x, y, 6.5, col.rider);
+	ctx.beginPath(); ctx.arc(x, y - 1, 7.7, Math.PI, 0); ctx.closePath(); ctx.fillStyle = col.helmet; ctx.fill();
+}
+function drawVehicle(kind, spin, withRider, t, crouch) {
+	ctx.lineCap = ctx.lineJoin = 'round';
+	const pedal = spin / 26;
+	if (['start', 'route', 'vtt'].includes(kind)) {
+		const low = kind === 'route' ? 7 : 0, foot = (p) => [-2 + Math.cos(p) * 4.5, -12 + Math.sin(p) * 4.5];
+		if (withRider) leg(-8, -35, ...foot(pedal + Math.PI), 13.5, 13.5);
+		wheel(-20, 11, spin, kind === 'vtt' ? 5 : kind === 'route' ? 1.6 : 2.5); wheel(20, 11, spin, kind === 'vtt' ? 5 : kind === 'route' ? 1.6 : 2.5);
+		const frame = kind === 'vtt' ? '#d0643c' : kind === 'route' ? '#e0b13a' : col.bike;
+		line([[-20, -11], [-2, -12], [-8, -30], [-20, -11]], 2.5, frame);
+		line([[-8, -30], [14, -31], [-2, -12]], 2.5, frame);
+		line([[14, -31], [20, -11]], 2.5, frame);
+		line([[14, -31], [17, -37], [22, -37]], 2.5, frame);
+		line([[-12, -32], [-4, -32]], 2.5, frame);
+		if (withRider) { leg(-8, -35, ...foot(pedal), 13.5, 13.5); line([[-8, -35], [6 + low, -52 + low]], 3.5, col.rider); line([[6 + low, -50 + low], [12 + low / 2, -41], [19, -37]], 3.5, col.rider); head(10 + low, -60 + low); }
+	} else if (kind === 'mono') {
+		wheel(0, 13, spin, 3); line([[0, -13], [0, -38]], 2.5, '#b8438c'); line([[-6, -39], [6, -39]], 3, '#b8438c');
+		if (withRider) {
+			const sway = Math.sin(t * 4) * 2, f = (p) => [Math.cos(p) * 5, -13 + Math.sin(p) * 5];
+			leg(0, -41, ...f(pedal), 14, 14); leg(0, -41, ...f(pedal + Math.PI), 14, 14);
+			line([[0, -41], [sway, -59]], 3.5, col.rider); line([[-13, -54 + sway], [sway, -57], [13, -54 - sway]], 3.5, col.rider); head(sway + 1, -67);
+		}
+	} else if (kind === 'skate' || kind === 'hover') {
+		const base = kind === 'skate' ? -8 : -11 + Math.sin(t * 5) * 1.5;
+		if (kind === 'skate') { line([[-25, -11], [-19, -8], [19, -8], [25, -11]], 3.5, '#d0643c'); disc(-13, -4, 3.5, col.bike); disc(13, -4, 3.5, col.bike); }
+		else { line([[-25, base], [25, base]], 5, '#2d9cc4'); line([[-15, base + 5], [15, base + 5]], 2, '#8fe3ff'); }
+		if (withRider) {
+			const hip = base - 25 + crouch * 9;
+			leg(0, hip, -10, base - 2, 14, 14); leg(0, hip, 9, base - 2, 14, 14);
+			line([[0, hip], [4, hip - 19]], 3.5, col.rider); line([[-9, hip - 10], [4, hip - 17], [16, hip - 11]], 3.5, col.rider); head(6, hip - 27);
+		}
+	} else if (kind === 'scoot') {
+		const kick = Math.sin(spin / 40);
+		disc(-21, -6, 6, col.bike); disc(21, -6, 6, col.bike);
+		line([[-22, -9], [15, -9], [20, -8]], 3.5, '#4f9d69'); line([[21, -7], [15, -44]], 3, '#4f9d69'); line([[11, -45], [19, -44]], 3, '#4f9d69');
+		if (withRider) {
+			const hip = -35 + crouch * 5;
+			leg(-4, hip, -10 - kick * 8, -10 - Math.max(0, kick) * 5, 14, 14); leg(-4, hip, 2, -11, 13, 13);
+			line([[-4, hip], [1, hip - 19]], 3.5, col.rider); line([[1, hip - 17], [8, hip - 9], [14, -44]], 3.5, col.rider); head(4, hip - 27);
+		}
+	} else {
+		const y = -14 + Math.sin(t * 3) * 3;
+		ctx.fillStyle = '#b84d45'; ctx.fillRect(-11, y - 35, 8, 20);
+		poly([[-11, y - 14], [-3, y - 14], [-8, y - 4 + Math.sin(t * 30) * 3]], '#f2b45a');
+		if (withRider) { leg(0, y - 18, -5, y - 1, 11, 11); leg(0, y - 18, 1, y, 11, 11); line([[0, y - 18], [2, y - 36]], 3.5, col.rider); line([[2, y - 34], [9, y - 26], [15, y - 30]], 3.5, col.rider); head(4, y - 44); }
+	}
+}
+function animal(name, state, t) {
+	const tones = { Héron: '#9fb3c4', Hérisson: '#7a6350', Salamandre: '#e0a13a', Chouette: '#b79a78', Blaireau: '#8d8d92', Taupe: '#6d5b66', Renard: '#d0743c', Loutre: '#6b4b3a', Cerf: '#9a6b42', Chat: '#e0b88a' };
+	if (state === 'fled') ctx.translate(Math.min(1, t) * 190, -Math.min(1, t) * 25);
+	if (name === 'Lucioles') {
+		for (let i = 0; i < 9; i += 1) disc(-40 + i * 10, -22 - ((i * 13) % 34), 2.6, state === 'fled' ? '#6b6250' : '#ffe27a');
+	} else if (name === 'Chauve-souris') {
+		const y = state === 'asleep' || state === 'met' ? -48 : -40;
+		poly(y === -48 ? [[-5, -66], [5, -66], [3, -44], [-3, -44]] : [[-20, y - 8], [0, y], [20, y - 8], [9, y + 8], [-9, y + 8]], '#9b7fb8');
+		disc(0, y + 6, 5, '#9b7fb8');
+	} else {
+		const tone = tones[name], up = state === 'alert' || state === 'fled';
+		ctx.beginPath(); ctx.ellipse(0, -9, 20, 10, 0, 0, 7); ctx.fillStyle = tone; ctx.fill();
+		const hx = up ? 19 : 17, hy = up ? -23 : -9;
+		disc(hx, hy, 8, tone);
+		poly([[hx - 6, hy - 4], [hx - 4, hy - (up ? 17 : 10)], [hx, hy - 6]], tone);
+		poly([[hx + 1, hy - 6], [hx + 4, hy - (up ? 17 : 10)], [hx + 7, hy - 3]], tone);
+		line([[-18, -8], [-28, name === 'Cerf' ? -12 : -4]], 5, tone);
+		if (name === 'Cerf') { line([[hx - 2, hy - 7], [hx - 8, hy - 24], [hx - 14, hy - 27]], 2, tone); line([[hx + 3, hy - 7], [hx + 8, hy - 24], [hx + 14, hy - 27]], 2, tone); }
+		disc(hx + 3, hy - 1, 1.3, '#202030');
+	}
+	ctx.font = '700 18px system-ui'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#202030'; ctx.fillStyle = '#ffffff';
+	const mark = { asleep: 'z z z', alert: '!', met: '★', fled: '' }[state];
+	ctx.strokeText(mark, 4, -46); ctx.fillText(mark, 4, -46);
+}
+function placed(x, y, draw, angle = 0) { ctx.save(); ctx.translate(x, y); ctx.rotate(angle); draw(); ctx.restore(); }
+function decor(c, k) {
+	const p = c.paths[k], s = shapes[k];
+	const each = (from, to, gap, draw) => { for (let l = from; l < to; l += gap) placed(c.x + l, pathY(c, k, c.x + l), () => draw(l)); };
+	if (p.place === 'Muret de pierre') each(700, 1500, 30, () => { ctx.fillStyle = '#9a948f'; ctx.fillRect(1, -13, 27, 14); });
+	if (p.place === 'Forêt') each(520, 1760, 74, (l) => { const h = 70 + (l % 5) * 8; ctx.globalAlpha = 0.85; poly([[0, -h], [-24, 0], [24, 0]], col.tree); ctx.globalAlpha = 1; });
+	if (p.place === 'Rivière souterraine') { const o = []; for (let l = 690; l < 1290; l += 15) o.push([c.x + l, pathY(c, k, c.x + l) - 1]); line(o, 8, '#3fa7d6'); }
+	if (p.place === 'Grande conduite') each(420, 1540, 70, () => line([[0, 0], [0, -74]], 3, '#7d8a94'));
+	if (p.place === 'Village troglodyte') each(730, 1270, 72, () => { ctx.fillStyle = '#f2b45a'; ctx.fillRect(-9, -54, 18, 22); line([[0, -54], [0, -32]], 2, '#6b5250'); });
+	if (p.place === 'Grotte claire') each(430, 1520, 48, (l) => poly([[-9, -77], [9, -77], [0, -77 + 14 + (l % 4) * 4]], '#6b5f68'));
+}
+function decorLate(c, k) {
+	const p = c.paths[k];
+	const each = (from, to, gap, draw) => { for (let l = from; l < to; l += gap) placed(c.x + l, pathY(c, k, c.x + l), () => draw(l)); };
+	if (p.place === 'Port') {
+		const g = (l) => groundY(c.x + l), foot = (l) => pathY(c, 0, c.x + l), sea = [], deck = [], rope = [];
+		for (let l = ZIP.from + 10; l <= ZIP.to - 30; l += 15) sea.push([c.x + l, g(l) - 4]);
+		for (let l = ZIP.pier; l <= ZIP.from; l += 15) deck.push([c.x + l, foot(l)]);
+		for (let l = ZIP.from; l <= ZIP.to; l += 15) rope.push([c.x + l, foot(l) - 90]);
+		for (const l of [1060, 1190, 1480]) placed(c.x + l, g(l) - 4, () => { poly([[0, -8], [0, -58], [24, -12]], '#e8e2e4'); poly([[-22, -8], [30, -8], [21, 4], [-13, 4]], '#8a4b3c'); });
+		line(sea, 12, '#3fa7d6');
+		for (let l = ZIP.pier + 30; l <= ZIP.from; l += 30) line([[c.x + l, foot(l)], [c.x + l, g(l)]], 4, '#6b5250');
+		line(deck, 5, '#a8743c');
+		for (const l of [ZIP.from, ZIP.to]) line([[c.x + l, foot(l) - 96], [c.x + l, g(l)]], 6, '#6b5250');
+		line([[c.x + 1430, foot(1430) + 4], [c.x + 1430, g(1430)]], 5, '#6b5250');
+		line(rope, 2, col.road);
+	}
+	if (p.place === 'Racines géantes') each(720, 1300, 60, (l) => line([[0, -78], [12, -52], [4 + (l % 3) * 4, -26]], 6, '#6b5250'));
+	if (p.place === 'Lac de cristal') each(440, 1520, 64, (l) => poly([[-8, 0], [0, -24 - (l % 5) * 6], [8, 0]], '#8fd0e8'));
+	if (p.place === 'Crête aux étoiles') each(520, 1800, 90, (l) => disc(0, -110 - (l % 7) * 14, 2.5, '#ffe27a'));
+	if (p.place === 'Vieux tunnel') each(720, 1300, 66, () => { ctx.beginPath(); ctx.arc(0, -40, 34, Math.PI, 0); ctx.lineWidth = 4; ctx.strokeStyle = '#8a6a58'; ctx.stroke(); });
+	if (p.place === 'Sous-bois de fougères') each(440, 1520, 46, (l) => { for (const d of [-14, -6, 6, 14]) line([[0, 0], [d * 0.5, -16 - (l % 4) * 2], [d, -24 - (l % 4) * 3]], 2.5, '#5da283'); });
+}
+function ridge(base, height, size, shift, color, w, h) {
+	const points = [[0, h]];
+	for (let x = 0; x <= w + 20; x += 20) { const u = (x + shift) / size; points.push([x, base - height * (0.5 + 0.35 * Math.sin(u) + 0.15 * Math.sin(u * 2.3))]); }
+	points.push([w + 20, h]); poly(points, color);
+}
+function draw(now) {
+	const w = canvas.clientWidth, h = canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+	if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	// La nuit tombe jusqu'à la falaise ; l'aube se lève pendant l'envol.
+	const dusk = smooth((game.x / CLIFF - 0.42) / 0.48) * (1 - 0.3 * smooth((game.x - CLIFF - (game.phase === 'stars' || game.ending === 'stars' ? 1500 : 300)) / (game.phase === 'stars' || game.ending === 'stars' ? 1300 : 2300)));
+	col = Object.fromEntries(Object.keys(day).map((k) => [k, mix(day[k], night[k], dusk)]));
+	const scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560), ahead = w / scale;
+	const cam = game.x - ahead * (0.2 - rush * 0.08), oy = Math.min(h * 0.5 - 265 * scale, h - 92 - 460 * scale);
+	view = { scale, cam, oy };
+	// Vitesse ressentie : la caméra prend de l'avance (sauf en mouvement réduit).
+	const fast = Math.max(0, Math.min(1, (game.v / config.cruise - 1.1) / 0.8));
+	rush += ((calmMotion.matches ? 0 : fast) - rush) * 0.04;
+	const still = calmMotion.matches ? 0 : 1, horizon = oy + 265 * scale;
+	const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, col.top); sky.addColorStop(1, col.low);
+	ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+	const weather = weatherAt(game.x), under = sheltered(game);
+	const sunset = 4 * dusk * (1 - dusk);
+	if (sunset > 0.02) { const glow = ctx.createLinearGradient(0, horizon * 0.2, 0, horizon); glow.addColorStop(0, 'rgb(240 150 110 / 0)'); glow.addColorStop(1, `rgb(240 150 110 / ${0.6 * sunset})`); ctx.fillStyle = glow; ctx.fillRect(0, 0, w, horizon); }
+	disc(w * 0.72, horizon * (0.25 + dusk * 0.9), 36 * scale, '#f2b45a');
+	if (dusk > 0.5) { ctx.globalAlpha = dusk * 2 - 1; disc(w * 0.82, horizon * 0.3, 24 * scale, '#e8eef0'); for (let i = 0; i < 40; i += 1) disc(((i * 0.618034) % 1) * w, ((i * i * 0.414214) % 1) * horizon * 0.6, 1, '#ffffff'); ctx.globalAlpha = 1; }
+	if (!(game.phase === 'shore' && (game.ending === 'stars' || game.rest < WORD))) constellation(w, horizon, dusk, still, now);
+	// Nuages : plus bas et plus sombres quand l'orage se charge au-dessus du cerf-volant.
+	const charge = Math.max(0, Math.min(1, (game.charge - CHARGE.wait) / CHARGE.strike));
+	if (weather.rain > 0.02) { ctx.globalAlpha = weather.rain * (0.55 + weather.storm * 0.25); for (let i = 0; i < 9; i += 1) disc((i / 8) * w, -10 + (i % 3) * 14 + charge * 26, w / 9 + 34, mix('#8b95a3', '#0c0e16', Math.max(weather.storm * 0.35, charge))); ctx.globalAlpha = 1; }
+	// Éclairs d'ambiance : au plus un toutes les 7 s, aucun tant qu'un cerf-volant est en jeu.
+	const calmSky = game.t - game.bolt > 7 && !game.hasKite;
+	if (still && running && weather.storm > 0.6 && calmSky) { game.bolt = game.t; game.boltX = null; game.boltAt = (game.t * 0.37) % 1; }
+	const age = game.t - game.bolt;
+	if (still && age < 0.35 && game.boltX === null) {
+		ctx.globalAlpha = 1 - age / 0.35; const bx = w * (0.3 + 0.6 * game.boltAt);
+		line([[bx, 0], [bx - 14, horizon * 0.3], [bx + 6, horizon * 0.32], [bx - 10, horizon * 0.75]], 2, '#cfdcff'); ctx.globalAlpha = 1;
+	}
+	ridge(horizon, 190 * scale, 130 * scale, cam * 0.08 * still, col.far, w, h);
+	ridge(horizon, 110 * scale, 210 * scale, cam * 0.18 * still, col.mid, w, h);
+	ridge(horizon, 60 * scale, 170 * scale, cam * 0.35 * still, col.near, w, h);
+	if (game.phase === 'shore') fireworks(w, horizon, still);
+
+	ctx.translate(0, oy); ctx.scale(scale, scale); ctx.translate(-cam, 0);
+	const left = cam - 40, right = cam + ahead + 40, bottom = (h - oy) / scale + 10, surface = [];
+	for (let x = left; x <= right; x += 12) surface.push([x, x > CLIFF && x < FAR ? bottom + 60 : bedY(x)]);
+	crossings.forEach((c) => decorSurface(c));
+	grass(left, right, weather, still);
+	const soil = () => { ctx.beginPath(); surface.forEach((p) => ctx.lineTo(...p)); ctx.lineTo(right, bottom); ctx.lineTo(left, bottom); ctx.closePath(); };
+	soil(); ctx.fillStyle = col.ground; ctx.fill();
+	ctx.save(); soil(); ctx.clip();
+	crossings.forEach((c, i) => [2, 1].forEach((k) => {
+		const s = shapes[k], floor = [];
+		for (let l = s.from; l <= s.to; l += 10) floor.push([c.x + l, pathY(c, k, c.x + l)]);
+		if (floor[0][0] > right || floor.at(-1)[0] < left) return;
+		const chosen = i === game.index && (game.pick === k || game.path === k);
+		poly([...floor, ...floor.map(([x, y]) => [x, y - 79]).reverse()], chosen ? mix(day.cave, night.cave, dusk * 0.7) : col.cave);
+		decor(c, k); decorLate(c, k);
+		line(floor, chosen ? 5 : 2.5, chosen ? '#f2b45a' : col.road);
+	}));
+	ctx.restore();
+	line(surface, 4, col.road);
+	if (right > CLIFF - 400) {
+		if (game.phase === 'camp') placed(CLIFF - 215, groundY(CLIFF - 215) - 2, () => {
+			poly([[-46, 0], [0, -58], [46, 0]], '#d0643c'); poly([[-12, 0], [0, -32], [12, 0]], '#39304a');
+			ctx.globalAlpha = 0.25; disc(-90, -10, 34, '#f2b45a'); ctx.globalAlpha = 1;
+			const f = still ? Math.sin(game.rest * 8) * 3 : 0; poly([[-100, 0], [-90, -24 - f], [-80, 0]], '#f2b45a'); poly([[-95, 0], [-90, -12 + f], [-85, 0]], '#d0475a');
+		});
+		// L'autre rive : un phare allumé, visible depuis la falaise quand l'écran le permet.
+		placed(FAR + 420, groundY(FAR + 420), () => { poly([[-12, 0], [-8, -110], [8, -110], [12, 0]], '#e8e2e4'); ctx.globalAlpha = 0.3; disc(0, -118, 40, '#ffe27a'); ctx.globalAlpha = 1; disc(0, -118, 10, '#ffe27a'); });
+	}
+	// Lueur du phare à l'horizon, depuis la falaise.
+	if (game.x > CLIFF - 900 && game.x < FAR - ahead * 0.8) { const gx = cam + ahead * 0.93, gy = groundY(CLIFF) - 40; ctx.globalAlpha = 0.35; disc(gx, gy, 16, '#ffe27a'); ctx.globalAlpha = 1; disc(gx, gy, 4, '#ffe27a'); }
+	const lower = crossings[game.index];
+	crossings.forEach((c, i) => [0, 1, 2].forEach((k) => {
+		const p = c.paths[k], s = shapeOf(c, k), y = (l) => pathY(c, k, c.x + l) - 2;
+		if (c.x + s.to < left || c.x > right) return;
+		const here = i === game.index && game.path === k;
+		if (p.hazard) placed(c.x + s.hazard, y(s.hazard), () => {
+			if (p.hazard === 'tronc') { disc(0, -10, 11, '#7a543c'); disc(0, -10, 7, '#c89b72'); disc(0, -10, 3, '#7a543c'); }
+			else for (let g = -3; g <= 3; g += 1) poly([[g * 7 - 4, 0], [g * 7 + 1, -9 - (Math.abs(g) % 2) * 6], [g * 7 + 4, 0]], '#bdf3ff');
+		});
+		const taken = game.x >= c.x + s.object && (i < game.index || here || game.places.includes(p.place));
+		if (!(taken && game.places.includes(p.place))) placed(c.x + s.object, y(s.object), () => {
+			ctx.globalAlpha = 0.35; disc(0, -22, 33, '#ffe7a8'); ctx.globalAlpha = 1;
+			drawVehicle(p.vehicle, 0, false, 0, 0);
+		});
+		if (p.extra && !owns(game, p.extra)) placed(c.x + s.extra, y(s.extra), () => {
+			ctx.globalAlpha = 0.35; disc(0, -26, 30, '#ffe7a8'); ctx.globalAlpha = 1;
+			if (p.extra === 'jet') drawVehicle('jet', 0, false, 0, 0);
+			else { poly([[0, -50], [15, -28], [0, -4], [-15, -28]], '#d0475a'); poly([[0, -50], [15, -28], [0, -28]], '#f7d08a'); }
+		});
+		const met = game.meets.includes(p.meet);
+		const state = met ? 'met' : here && game.x > c.x + s.object ? game.animal : 'asleep';
+		if (c.x + s.zone + 130 > left) placed(c.x + s.zone + 130, y(s.zone + 130), () => animal(p.meet, state, Math.max(0, (game.x - c.x - s.zone - 100) / 170)));
+	}));
+	const airborne = airborneOrShore();
+	starRoad(left, right, still, now);
+	const wet = wetness(game), cable = onCable(game), y = airborne ? game.y : riderY(game, game.x), slope = game.phase === 'stars' ? Math.atan((arcY(game.x + 14) - arcY(game.x - 14)) / 28) : airborne || cable ? 0 : Math.atan((riderY(game, game.x + 14) - riderY(game, game.x - 14)) / 28);
+	lakeBed(left, right, still);
+	const tilt = game.vehicle === 'hover' ? slope * 0.35 : game.vehicle === 'jet' ? 0 : slope;
+	const since = game.t - game.changed, leap = game.t - game.jumped;
+	let hop = leap < 0.7 ? Math.sin((leap / 0.7) * Math.PI) * 24 : 0;
+	if (since < 0.6) {
+		if (still) hop += Math.sin((since / 0.6) * Math.PI) * 14;
+		ctx.globalAlpha = 1 - since / 0.6;
+		placed(game.x - since * 130, y - 2, () => drawVehicle(game.previous, game.spin, false, game.t, 0), slope);
+		ctx.globalAlpha = 1;
+	}
+	if (flying()) {
+		// Flamme de poussée : longue quand on monte, courte en vol libre.
+		const power = game.lifting ? 1 : 0.35, flick = still ? Math.sin(game.t * 40) * 3 : 0;
+		poly([[game.x - 13, y - 28], [game.x - 3, y - 28], [game.x - 8, y - 18 + power * 30 + flick]], '#f2b45a');
+		poly([[game.x - 11, y - 28], [game.x - 5, y - 28], [game.x - 8, y - 22 + power * 15]], '#fff3c4');
+	}
+	if (right > CLIFF && left < FAR) {
+		const top = [];
+		for (let x = Math.max(CLIFF, left); x <= Math.min(FAR, right); x += 20) top.push([x, FLIGHT.mist - 6 + Math.sin(x / 70 + (still ? game.t * 0.8 : 0)) * 7]);
+		if (top.length > 1) { ctx.globalAlpha = 0.28; poly([...top, [top.at(-1)[0], bottom], [top[0][0], bottom]], '#d4e9ea'); ctx.globalAlpha = 1; }
+	}
+	braked += ((braking() ? 1 : 0) - braked) * 0.15;
+	// Cabriole d'autant plus franche que le choc était rapide.
+	const gone = game.stopped ? (game.stoppedFor - game.stopped) / 0.7 : 1;
+	const flip = still && game.stopped && game.stopKind !== 'foudre' && game.stoppedFor > 1.5 && gone < 1 ? gone : 0;
+	if (flip) hop += Math.sin(flip * Math.PI) * 44;
+	if (game.kiteOpen && still) hop += 4 + Math.sin(game.t * 6) * 4;
+	if (game.stopped && game.stopKind === 'foudre') col = { ...col, rider: '#85858f', helmet: '#5d5d68' };
+	placed(game.x, y - 2 - hop, () => {
+		if (cable) hanging(game.vehicle, still ? game.t : 0);
+		else drawVehicle(game.vehicle, game.spin, true, still ? game.t : 0, wet > 0.2 ? 0 : Math.max(braked, rush, slope > 0.2 ? 0.8 : 0));
+		const mask = { start: [10, -60], mono: [1, -67], skate: [6, -60] }[game.vehicle];
+		if (wet > 0.2 && mask) {
+			line([[mask[0] + 1, mask[1] + 1], [mask[0] + 8, mask[1] + 1]], 5, '#8fe3ff'); line([[mask[0] - 4, mask[1] + 5], [mask[0] - 9, mask[1] + 2], [mask[0] - 9, mask[1] - 16]], 2, '#f2b45a');
+			for (let i = 0; i < 4; i += 1) { const f = ((still ? game.t * 0.7 : 0.4) + i * 0.27) % 1; ctx.beginPath(); ctx.arc(mask[0] - 8 - f * 26 + Math.sin(f * 9 + i) * 3, mask[1] - 18 - f * 48, 2 + f * 2.5, 0, 7); ctx.lineWidth = 1.2; ctx.strokeStyle = '#e8fbff'; ctx.stroke(); }
+		}
+		if (game.vehicle === 'hover' && inLake(game.x) && !game.path && still) for (let i = 0; i < 7; i += 1) { const f = (game.t * 1.6 + i / 7) % 1; disc(-22 - f * (26 + game.v * 0.16), 2 - Math.sin(f * Math.PI) * (10 + (i % 3) * 7 + rush * 12), 2.4 - f, '#e8fbff'); }
+		if (game.phase === 'shore') { const a = still ? Math.sin(game.rest * 9) * 5 : 0; line([[2, -48], [10, -60], [13 + a, -74]], 3.5, col.rider); }
+		if (game.stopped && game.stopKind === 'foudre') { ctx.globalAlpha = 0.6; [0, 1, 2].forEach((i) => disc(-4 + i * 7, -76 - ((game.t * 0 + i * 9 + (game.stoppedFor - game.stopped) * 22) % 34), 4 + i, '#8b8b92')); ctx.globalAlpha = 1; }
+		if (game.stopped) { ctx.font = '700 22px system-ui'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#202030'; ctx.fillStyle = '#fff'; const m = { verre: 'pssst…', tronc: 'ouille', foudre: 'bzzz' }[game.stopKind]; ctx.strokeText(m, 0, -88); ctx.fillText(m, 0, -88); }
+	}, flip ? tilt + flip * Math.PI * 2 : flying() ? Math.max(-0.2, Math.min(0.35, (game.v - 150) / 700 + game.vy / 1400)) : game.stopped ? tilt + 0.15 : tilt + rush * 0.1 - braked * 0.06);
+	if (game.hasJet && !airborne) placed(game.x - 13, y - hop - 42, foldedJet, -0.2);
+	water(left, right, still);
+	// Replié, le cerf-volant tient sur le dos ; ouvert, il se déplie au bout de sa ficelle.
+	kiteShow += ((game.kiteOpen ? 1 : 0) - kiteShow) * (still ? 0.12 : 1);
+	if (game.hasKite) {
+		const bx = game.x - 9, by = y - hop - 47;
+		if (kiteShow < 0.5) placed(bx, by, () => foldedKite(game.burn > 0), -0.5);
+		if (kiteShow > 0.02) {
+			const kx = game.x + 8 + 87 * kiteShow, ky = y - hop - 56 - 109 * kiteShow;
+			ctx.globalAlpha = Math.min(1, kiteShow * 1.5); drawKite(kx, ky, '#d0475a', still ? game.t : 0, game.x + 8, y - hop - 56); ctx.globalAlpha = 1;
+		}
+		if (game.kiteOpen && game.charge - CHARGE.wait > CHARGE.crackle) {
+			for (let i = 1; i < 5; i += 1) { const px = game.x + 8 + (i * 87) / 5, py = y - 56 - (i * 109) / 5, j = still ? Math.sin(game.t * 9 + i * 2) * 4 : 2; line([[px - 8, py - 5 + j], [px - 2, py + 4], [px + 3, py - 4], [px + 9, py + 5 - j]], 2.5, '#ffe27a'); }
+			[-6, 0, 6].forEach((d) => line([[game.x + 8 + d, y - hop - 68], [game.x + 8 + d * 1.7, y - hop - 80]], 2, col.rider));
+		}
+	}
+	if (game.boltX !== null && age < 0.35) { ctx.globalAlpha = 1 - age / 0.35; const by = groundY(game.boltX) - 60; line([[game.boltX + 30, by - 330], [game.boltX + 8, by - 190], [game.boltX + 24, by - 180], [game.boltX, by]], 3, '#cfdcff'); ctx.globalAlpha = 1; }
+	if (!under && weather.rain > 0.02) {
+		ctx.globalAlpha = weather.rain * 0.5;
+		for (let i = 0; i < 90; i += 1) {
+			const rx = left + ((((i * 137.5 - game.x * 0.5) % (right - left)) + (right - left)) % (right - left)), fall = still ? game.t * 420 : 0;
+			const ry = groundY(rx) - ((((i * 71 - fall) % 330) + 330) % 330);
+			line([[rx, ry], [rx + weather.wind * 9, ry + 13]], 1.4, '#8fb4d8');
+		}
+		ctx.globalAlpha = 1;
+	}
+	if (still && !under && Math.abs(weather.wind) > 0.1) {
+		ctx.globalAlpha = Math.abs(weather.wind) * 0.5;
+		for (let i = 0; i < 9; i += 1) { const span = right - left, wx = left + ((((i * 211 + game.t * weather.wind * 330 - game.x * 0.6) % span) + span) % span), wy = groundY(wx) - 30 - ((i * 47) % 150); line([[wx, wy], [wx + 40, wy - 4], [wx + 66, wy]], 2, col.road); }
+		ctx.globalAlpha = 1;
+	}
+	// Objets encore hors de l'écran : icônes au bord droit, pour choisir en connaissance de cause.
+	if (lower && !game.path && game.x > lower.x - 700 && game.x < lower.x + shapes[1].from) {
+		[0, 1, 2].filter((i) => lower.x + shapes[i].object > cam + ahead - 20 && (i !== 2 || game.x < lower.x)).forEach((i) => {
+			placed(cam + ahead - 54, [groundY(game.x) - 150, groundY(game.x) - 70, groundY(game.x) + 110][i], () => {
+				ctx.globalAlpha = 0.9; disc(0, -20, 34, '#fcf7f8'); ctx.globalAlpha = 1;
+				const keep = col; col = day; ctx.scale(0.8, 0.8); drawVehicle(lower.paths[i].vehicle, 0, false, 0, 0); col = keep;
+				const more = lower.paths[i].extra;
+				if (more && !owns(game, more)) placed(20, -46, () => (more === 'jet' ? foldedJet() : foldedKite(false)), more === 'jet' ? 0 : 0.5);
+				line([[38, -32], [46, -24], [38, -16]], 3, '#f2b45a');
+			});
+		});
+	}
+	if (running && rush > 0.1) for (let i = 0; i < 7; i += 1) {
+		const lx = game.x - 34 - ((i * 53 + game.x * 1.4) % 150), ly = y - 12 - ((i * 29) % 62);
+		ctx.globalAlpha = rush * 0.7; line([[lx, ly], [lx - 18 - rush * 34, ly]], 2, col.road); ctx.globalAlpha = 1;
+	}
+	if (running && braking() && !game.stopped) [12, 22, 32].forEach((d) => line([[game.x - 30 - d, y - 4], [game.x - 36 - d, y - 8 - d / 5]], 2, col.road));
+	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	risingStars(w, horizon, scale, cam, oy, now, still);
+	if (now > toastUntil && $('toast').textContent) $('toast').textContent = '';
+}
+const starSize = (w, horizon) => Math.min(w / 400, horizon / 300, 1.9);
+/** Place d'une étoile à l'écran. */
+function starAt(i, w, horizon) {
+	const size = starSize(w, horizon);
+	return [w * 0.5 + bike[i][0] * size, horizon * 0.24 + bike[i][1] * size * 0.9];
+}
+/** Étoiles gagnées, visibles le soir ; au camp, les manquantes apparaissent en creux. */
+function constellation(w, horizon, dusk, still, now) {
+	const camp = game.phase === 'camp', alpha = camp ? 1 : smooth((dusk - 0.35) / 0.4), owned = new Set([...book.meets].map(starOf)), lit = (i) => i === 12 ? [0, 1, 2, 3].every(lit) : i === 13 ? [4, 5, 6, 7].every(lit) : owned.has(i);
+	const waiting = (i) => still && rising.some((s) => s.star === i && now - s.at < 1800);
+	if (alpha > 0.01) {
+		ctx.globalAlpha = alpha * (book.meets.size === 12 ? 0.7 : 0.4);
+		for (const [a, b] of bikeLines) if (lit(a) && lit(b) && !waiting(a) && !waiting(b)) line([starAt(a, w, horizon), starAt(b, w, horizon)], 1.5, '#ffe7a8');
+		// Quart de roue entre deux étoiles voisines.
+		[[0, 12], [4, 13]].forEach(([first, hub]) => [0, 1, 2, 3].forEach((q) => {
+			const a = first + q, b = first + ((q + 1) % 4);
+			if (!lit(a) || !lit(b) || waiting(a) || waiting(b)) return;
+			const [cx, cy] = starAt(hub, w, horizon);
+			ctx.beginPath(); ctx.ellipse(cx, cy, 26 * starSize(w, horizon), 26 * 0.9 * starSize(w, horizon), 0, Math.PI + (q * Math.PI) / 2, Math.PI + ((q + 1) * Math.PI) / 2);
+			ctx.lineWidth = 1.5; ctx.strokeStyle = '#ffe7a8'; ctx.stroke();
+		}));
+		for (let i = 0; i < 12; i += 1) {
+			const [x, y] = starAt(i, w, horizon);
+			if (lit(i) && !waiting(i)) { ctx.globalAlpha = alpha * 0.25; disc(x, y, 9, '#ffe27a'); ctx.globalAlpha = alpha; disc(x, y, 3.6 + (still ? Math.sin(now / 700 + i) * 0.5 : 0), '#fff3c4'); }
+			else if (camp) { ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(x, y, 3.6, 0, 7); ctx.lineWidth = 1.3; ctx.strokeStyle = '#aacccc'; ctx.stroke(); }
+		}
+		ctx.globalAlpha = 1;
+	}
+}
+/** Lueur qui monte de la rencontre vers sa place dans le ciel, de jour comme de nuit. */
+function risingStars(w, horizon, scale, cam, oy, now, still) {
+	rising = rising.filter((s) => now - s.at < 1800);
+	if (!still) return;
+	for (const s of rising) {
+		const f = smooth((now - s.at) / 1800), [x, y] = starAt(s.star, w, horizon);
+		const sx = (game.x + 40 - cam) * scale, sy = oy + (riderY(game, game.x) - 60) * scale;
+		const px = sx + (x - sx) * f, py = sy + (y - sy) * f - Math.sin(f * Math.PI) * 40;
+		ctx.globalAlpha = 0.35; disc(px, py, 13, '#f2b45a'); ctx.globalAlpha = 1; disc(px, py, 5, '#ffe27a'); disc(px, py, 2.5, '#fffbe8');
+	}
+}
+const sparks = ['#f2b45a', '#ff8a9a', '#8fe3ff', '#9be3b4', '#fcf7f8'];
+/** Points du vélo : roues, cadre et guidon, pour le bouquet final de la route d'étoiles. */
+const bikeBurst = [12, 13].flatMap((hub) => Array.from({ length: 18 }, (_, i) => [bike[hub][0] + Math.cos((i * Math.PI) / 9) * 26, bike[hub][1] + Math.sin((i * Math.PI) / 9) * 26]))
+	.concat(bikeLines.flatMap(([a, b]) => Array.from({ length: 7 }, (_, i) => [0, 1].map((n) => bike[a][n] + ((bike[b][n] - bike[a][n]) * i) / 6))));
+/** Points d'un mot, lus sur un canvas hors écran ; largeur ramenée à 1, centrée sur 0. */
+let wordPoints = null;
+function word(text) {
+	if (wordPoints) return wordPoints;
+	const c = document.createElement('canvas'), k = c.getContext('2d', { willReadFrequently: true }), step = 4;
+	c.width = 620; c.height = 120;
+	k.font = '700 76px system-ui, sans-serif'; k.textAlign = 'center'; k.textBaseline = 'middle';
+	k.fillText(text, 310, 60, 600);
+	const { data } = k.getImageData(0, 0, c.width, c.height), dots = [];
+	for (let y = 0; y < c.height; y += step) for (let x = 0; x < c.width; x += step) if (data[(y * c.width + x) * 4 + 3] > 128) dots.push([(x - 310) / 620, (y - 60) / 620]);
+	wordPoints = dots;
+	return dots;
+}
+/** Gerbes douces, deux par seconde au plus et sans éclair ; figées en mouvement réduit. */
+function fireworks(w, horizon, still) {
+	const t = SHOW - game.rest, road = game.ending === 'stars', count = road ? 8 : 12, size = Math.min(w / 700, horizon / 300, 1.6);
+	const burst = (cx, cy, age, life, radius, color, shape, dot = 0) => {
+		const open = 1 - (1 - Math.min(1, age / (life * 0.5))) ** 3, fade = Math.min(1, age / 0.15) * (1 - smooth((age - life * 0.45) / (life * 0.55))), fall = age * age * 9 * size;
+		ctx.globalAlpha = fade * 0.95;
+		for (let i = 0; i < shape.length; i += 1) {
+			const [px, py] = shape[i];
+			disc(cx + px * radius * open, cy + py * radius * open + fall, dot ? dot * (0.85 + (i % 3) * 0.15) : (1.4 + (i % 3) * 0.5) * Math.max(1, size), Array.isArray(color) ? color[i % color.length] : color);
+		}
+		ctx.globalAlpha = 1;
+	};
+	for (let i = 0; i < count; i += 1) {
+		const age = still ? t - 0.2 - i * 0.5 : i < 4 && t < SHOW - WORD ? 0.75 : -1;
+		const x = w * (0.12 + ((i * 0.618 + 0.2) % 1) * 0.76), y = horizon * (0.2 + ((i * 0.414 + 0.1) % 1) * 0.34);
+		if (age > 0 && age < 0.45) {
+			const f = age / 0.45; line([[x, horizon - (horizon - y) * f + 14], [x, horizon - (horizon - y) * f]], 2.5, '#ffe7a8');
+		} else if (age >= 0.45 && age < 2.2) {
+			const n = 30 + (i % 3) * 8, shape = Array.from({ length: n }, (_, k) => { const a = k * 2.39996, d = 0.45 + 0.55 * Math.sqrt((k + 0.5) / n); return [Math.cos(a) * d, Math.sin(a) * d]; });
+			burst(x, y, age - 0.45, 1.75, (46 + (i % 4) * 11) * size, i % 4 === 3 ? sparks : sparks[i % sparks.length], shape);
+		}
+	}
+	// Le mot en dernier, seul dans le ciel.
+	const said = t - (SHOW - WORD), wide = Math.min(w * 0.9, 680, horizon * 2.6);
+	if (said > 0) burst(w * 0.5, horizon * 0.36, still ? said : 1, WORD - 0.2, wide, sparks, word('Félicitations !'), wide / 340);
+	if (road && (still || said <= 0)) { const age = still ? t - 4.4 : 1; if (age > 0 && age < 3.1) burst(w * 0.5, horizon * 0.42, age, 3.1, 1.45 * size, sparks, bikeBurst); }
+}
+/** La route descend du ciel et prolonge le chemin au-dessus du vide. */
+function starRoad(left, right, still, now) {
+	const reveal = game.phase === 'ride' ? smooth((game.x - EDGE + 1100) / 1000) : 1;
+	if (!game.hasStars || reveal < 0.01 || right < EDGE) return;
+	const drop = (1 - reveal) * 160 * still, points = [];
+	for (let x = EDGE; x <= LANDING; x += 20) points.push([x, arcY(x) - drop]);
+	ctx.globalAlpha = reveal * 0.3; line(points, 16, '#ffe27a'); ctx.globalAlpha = reveal * 0.8; line(points, 2.5, '#ffe7a8');
+	points.forEach(([x, y], i) => { if (i % 2 || x < left || x > right) return; ctx.globalAlpha = reveal * (0.65 + (still ? Math.sin(now / 500 + i * 1.7) * 0.25 : 0.25)); disc(x, y + ((i * 7) % 13) - 4, 2 + (i % 3) * 0.8, '#fff3c4'); });
+	ctx.globalAlpha = 1;
+}
+const airborneOrShore = () => game.phase === 'flight' || game.phase === 'stars' || game.phase === 'shore';
+/** Cycliste suspendu au câble, 90 au-dessus de ses pieds, véhicule rangé sur le dos. */
+function hanging(kind, t) {
+	const sway = Math.sin(t * 2.6) * 4 - game.v * 0.03;
+	ctx.save(); ctx.translate(-13 + sway * 0.5, -38); ctx.rotate(1.35); ctx.scale(0.75, 0.75); drawVehicle(kind, 0, false, 0, 0); ctx.restore();
+	disc(0, -88, 4, '#5d6670'); line([[0, -88], [0, -80]], 2, '#5d6670'); line([[-7, -80], [7, -80]], 3, '#5d6670');
+	line([[-6, -80], [sway * 0.3 - 1, -56]], 3.5, col.rider); line([[6, -80], [sway * 0.3 + 1, -56]], 3.5, col.rider);
+	line([[sway * 0.3, -57], [sway * 0.7, -36]], 3.5, col.rider);
+	line([[sway * 0.7, -36], [sway + 4, -24], [sway - 1, -11]], 3.5, col.rider); line([[sway * 0.7, -36], [sway + 8, -26], [sway + 5, -13]], 3.5, col.rider);
+	head(sway * 0.3 + 3, -64);
+	if (braking()) [-10, 0, 10].forEach((d) => line([[d, -93], [d - 5, -99]], 2, '#ffe27a'));
+}
+const lakeSeen = (left, right) => right > LAKE.from && left < LAKE.to;
+function lakeBed(left, right, still) {
+	if (!lakeSeen(left, right)) return;
+	const t = still ? game.t : 0, shape = [];
+	for (let x = LAKE.from; x <= LAKE.to; x += 10) if (bedY(x) > LAKE.level) shape.push([x, bedY(x)]);
+	poly([[shape[0][0], LAKE.level], ...shape, [shape.at(-1)[0], LAKE.level]], mix('#bfe6ee', '#1a4a66', 0.1));
+	ctx.globalAlpha = 0.25;
+	for (let i = 0; i < 5; i += 1) { const x = LAKE.from + 300 + i * 95; poly([[x, LAKE.level], [x + 26, LAKE.level], [x - 8, bedY(x) - 6], [x - 50, bedY(x) - 6]], '#ffffff'); }
+	ctx.globalAlpha = 1;
+	const sand = shape.map(([x, y]) => [x, y + 1]); line(sand, 7, '#e0cfa4');
+	for (let x = LAKE.from + 230; x < LAKE.to - 200; x += 41) { const h = 22 + (x % 5) * 7, w = Math.sin(t * 1.6 + x) * 6; line([[x, bedY(x)], [x + w * 0.4, bedY(x) - h * 0.5], [x + w, bedY(x) - h]], 3, '#3f8f78'); }
+	for (let i = 0; i < 7; i += 1) {
+		const x = LAKE.from + 300 + ((i * 97 + t * (14 + i * 3)) % 420), y = LAKE.level + 34 + (i * 37) % 70 + Math.sin(t * 2 + i) * 3, tone = ['#f2b45a', '#d0475a', '#fcf7f8'][i % 3];
+		ctx.beginPath(); ctx.ellipse(x, y, 9, 4.5, 0, 0, 7); ctx.fillStyle = tone; ctx.fill(); poly([[x - 7, y], [x - 15, y - 5], [x - 15, y + 5]], tone);
+	}
+}
+/** Voile d'eau par-dessus le cycliste, puis la surface ondulée. */
+function water(left, right, still) {
+	if (!lakeSeen(left, right)) return;
+	const top = [], floor = [];
+	for (let x = LAKE.from; x <= LAKE.to; x += 8) if (bedY(x) > LAKE.level) { top.push([x, LAKE.level + Math.sin(x / 26 + (still ? game.t * 2.4 : 0)) * 2.5]); floor.push([x, bedY(x)]); }
+	ctx.globalAlpha = 0.32; poly([...top, ...floor.reverse()], '#2d9cc4'); ctx.globalAlpha = 1;
+	line(top, 3, '#2d9cc4');
+}
+function grass(left, right, weather, still) {
+	for (let x = Math.ceil(left / 34) * 34; x < right; x += 34) {
+		if ((x > CLIFF - 8 && x < FAR + 8) || (x > LAKE.from - 10 && x < LAKE.to + 10)) continue;
+		const local = weatherAt(x).wind, lean = local * 10 + (still ? Math.sin(game.t * 5 + x) * (1 + Math.abs(local) * 2) : 0);
+		const y = groundY(x); line([[x, y], [x + lean, y - 11]], 2, col.tree);
+	}
+}
+function foldedJet() { ctx.fillStyle = '#b84d45'; ctx.fillRect(-4, -10, 8, 18); ctx.fillStyle = '#5d6670'; ctx.fillRect(-3, 8, 6, 4); }
+function foldedKite(burnt) {
+	poly([[0, -14], [5, 0], [0, 14], [-5, 0]], burnt ? '#55555f' : '#d0475a'); line([[0, -16], [0, 16]], 1.5, '#f7d08a');
+}
+function drawKite(x, y, tone, t, handX, handY) {
+	const sway = Math.sin(t * 3) * 8;
+	line([[handX, handY], [(handX + x) / 2 - 6, (handY + y) / 2 + 16], [x, y + 20]], 1.5, col.road);
+	poly([[x, y - 26 + sway], [x + 18, y + sway], [x, y + 24 + sway], [x - 18, y + sway]], tone);
+	poly([[x, y - 26 + sway], [x + 18, y + sway], [x, y + sway]], '#f7d08a');
+	line([[x, y + 24 + sway], [x - 10, y + 38 + sway], [x - 2, y + 50 + sway], [x - 14, y + 62 + sway]], 2, tone);
+}
+function decorSurface(c) { decor(c, 0); decorLate(c, 0); }
+
+function frame(now) {
+	if (running) {
+		let dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+		last = now;
+		for (; dt > 0; dt -= 1 / 120) step(game, Math.min(dt, 1 / 120), braking(), pushing(), lifting());
+		for (const e of game.events.splice(0)) { remember(e); if (e.type === 'end') finish(); else say(texts[e.type](e)); }
+	}
+	const next = nextPath(game), c = crossings[game.index], name = vehicles[game.vehicle].name + (game.hasKite ? ' + cerf-volant' : '') + (game.hasJet && game.vehicle !== 'jet' ? ' + jetpack' : '') + `, étoiles : ${book.meets.size} sur 12`;
+	const label = flying() ? '↑ Monter' : game.pick ? '↓ Annuler' : next ? `↓ ${vehicles[c.paths[next].vehicle].name}${c.paths[next].extra && !owns(game, c.paths[next].extra) ? (c.paths[next].extra === 'jet' ? ' + jetpack' : ' + cerf-volant') : ''}` : '↓ Descendre';
+	if ($('down').textContent !== label) $('down').textContent = label;
+	if ($('vehicle').textContent !== name) $('vehicle').textContent = name;
+	$('down').setAttribute('aria-pressed', String(flying() ? lifting() : game.pick > 0));
+	$('brake').setAttribute('aria-pressed', String(braking()));
+	$('push').setAttribute('aria-pressed', String(pushing()));
+	draw(now);
+	requestAnimationFrame(frame);
+}
+$('go').focus();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
