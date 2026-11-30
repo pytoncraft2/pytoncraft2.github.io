@@ -1,4 +1,5 @@
 ---
+import { Font } from 'astro:assets';
 import '#lib/styles/tokens.css';
 import '#lib/styles/typography.css';
 import '#lib/styles/global.css';
@@ -163,12 +164,9 @@ const { title, description, skipTarget = 'contenu' } = Astro.props;
 		<meta name="description" content={description} />
 		<link rel="icon" href={favicon.src} />
 		<meta name="color-scheme" content="light dark" />
-		<link rel="preconnect" href="https://fonts.googleapis.com" />
-		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
-		<link
-			href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Sora:wght@600;700&display=swap"
-			rel="stylesheet"
-		/>
+		<!-- Polices locales (astro.config.ts) ; latin-ext n'est chargé que si un caractère l'exige. -->
+		<Font cssVariable="--font-onest" preload={[{ subset: 'latin' }]} />
+		<Font cssVariable="--font-sora" preload={[{ subset: 'latin' }]} />
 		<slot name="head" />
 	</head>
 	<body>
