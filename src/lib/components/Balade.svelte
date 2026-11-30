@@ -20,6 +20,7 @@
 		groundY,
 		nextPath,
 		owns,
+		reversible,
 		shapeOf,
 		step,
 		vehicles,
@@ -75,6 +76,8 @@
 	let last = 0;
 	let frame = 0;
 	let toastTimer = 0;
+	let reversing = false;
+	let lastBrake = -1000;
 	let nearCrossing = -1;
 	let nearAnimal = -1;
 	const held: Record<Control, boolean> = { brake: false, push: false, lift: false };
@@ -95,22 +98,38 @@
 
 	function release() {
 		held.brake = held.push = held.lift = false;
+		reversing = false;
 	}
 
 	function unlatch() {
+		reversing = false;
 		latched.brake = latched.push = latched.lift = false;
+	}
+
+	/** Deux appuis rapprochés sur le frein, en monocycle : marche arrière tant que le second dure. */
+	function pressBrake() {
+		const now = performance.now();
+		reversing = reversible(game) && now - lastBrake < 350;
+		lastBrake = now;
 	}
 
 	/** Mode par appui : un appui pour agir, un autre pour arrêter. Freiner et accélérer s'excluent. */
 	function flip(control: Control) {
-		const on = !latched[control];
+		let on = !latched[control];
+		if (control === 'brake') {
+			const wasReversing = reversing && latched.brake;
+			pressBrake();
+			// L'appui qui suit une marche arrière l'arrête.
+			if (wasReversing) reversing = false;
+			on = reversing || (on && !wasReversing);
+		}
 		if (control !== 'lift') latched.brake = latched.push = false;
 		latched[control] = on;
 	}
 
 	function paint() {
 		renderer?.draw(
-			{ game, meets: notebook.meets, braking: active('brake'), pushing: active('push'), running: running(), reduced },
+			{ game, meets: notebook.meets, braking: active('brake') && game.v > 0 && !reversing, pushing: active('push'), running: running(), reduced },
 			performance.now()
 		);
 	}
@@ -129,7 +148,7 @@
 		last = now;
 		const braking = active('brake');
 		const pushing = active('push') && !braking;
-		for (; dt > 0; dt -= 1 / 120) step(game, Math.min(dt, 1 / 120), braking, pushing, active('lift'));
+		for (; dt > 0; dt -= 1 / 120) step(game, Math.min(dt, 1 / 120), braking, pushing, active('lift'), reversing && braking);
 		for (const event of game.events.splice(0)) handle(event);
 		syncControls(braking, pushing);
 		announceAhead();
@@ -207,7 +226,11 @@
 		switch (event.type) {
 			case 'place':
 				if (remember('places', event.place)) fresh += 1;
-				say(`${event.place} · ${vehicles[event.vehicle].name}`);
+				say(
+					event.vehicle === 'mono'
+						? `${event.place} · Monocycle. Deux fois ← : demi-tour`
+						: `${event.place} · ${vehicles[event.vehicle].name}`
+				);
 				break;
 			case 'met': {
 				const isNew = remember('meets', event.meet);
@@ -223,7 +246,14 @@
 				break;
 			}
 			case 'fled':
-				say(`${event.meet} : parti, trop vite…`);
+				say(
+					reversible(game)
+						? `${event.meet} : parti… Deux fois ← pour faire demi-tour`
+						: `${event.meet} : parti, trop vite…`
+				);
+				break;
+			case 'back':
+				say(`${event.meet} : de retour. Plus doucement, cette fois`);
 				break;
 			case 'stylish':
 				say(event.hazard === 'tronc' ? 'Par-dessus le tronc !' : 'Le verre ne lui fait rien !');
@@ -248,7 +278,7 @@
 
 	type SimpleEvent = Exclude<
 		GameEvent['type'],
-		'place' | 'met' | 'fled' | 'stylish' | 'careful' | 'mishap' | 'end'
+		'place' | 'met' | 'fled' | 'back' | 'stylish' | 'careful' | 'mishap' | 'end'
 	>;
 	const messages: Record<SimpleEvent, string> = {
 		kite: 'Cerf-volant ! Il s’ouvre vent dans le dos, avec →',
@@ -438,7 +468,10 @@
 			if (!event.repeat) choose(game);
 		} else if (control) {
 			event.preventDefault();
-			if (!tapMode) held[control] = true;
+			if (!tapMode) {
+				if (control === 'brake' && !event.repeat) pressBrake();
+				held[control] = true;
+			}
 			else if (!event.repeat) flip(control);
 		} else if (event.key === 'Escape') {
 			event.preventDefault();
@@ -453,6 +486,7 @@
 
 	function press(event: PointerEvent & { currentTarget: HTMLButtonElement }, control: Control) {
 		if (tapMode || !running()) return;
+		if (control === 'brake') pressBrake();
 		held[control] = true;
 		try {
 			event.currentTarget.setPointerCapture(event.pointerId);

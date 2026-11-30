@@ -162,6 +162,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	let braked = 0,
 		effort = 0,
 		lean = 0,
+		/** Sens du cycliste, de 1 (vers l'avant) à -1 après un demi-tour. */
+		facing = 1,
 		/** Épaule et tête du cycliste, posées par le dessin du corps : les bras du hourra s'y calent. */
 		shoulder: Point = [0, 0],
 		face: Point = [0, 0],
@@ -841,7 +843,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		col = blend(dusk);
 		const scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560),
 			ahead = w / scale;
-		const cam = game.x - ahead * (0.2 - rush * 0.08),
+		const cam = game.x - ahead * (0.2 - rush * 0.08 + (1 - facing) * 0.15 * (reduced ? 0 : 1)),
 			oy = Math.min(h * 0.5 - 265 * scale, h - 92 - 460 * scale);
 		view = { scale, cam, oy };
 		// Vitesse ressentie : la caméra prend de l'avance (sauf en mouvement réduit).
@@ -1133,6 +1135,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const base = wheelbase[game.vehicle];
 		const pitch = base ? Math.asin(sink / base) : 0;
 		const pivot = (base / 2) * (sink > 0 ? -1 : 1);
+		facing += ((game.phase === 'ride' && game.v < 0 ? -1 : 1) - facing) * 0.14;
 		// Cabriole d'autant plus franche que le choc était rapide.
 		const gone = game.stopped ? (game.stoppedFor - game.stopped) / 0.7 : 1;
 		const flip =
@@ -1151,6 +1154,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			game.x,
 			y - 2 - hop,
 			() => {
+				// Demi-tour sur place : le cycliste se retourne, sans jamais devenir invisible de profil.
+				if (facing < 0.99) ctx.scale(Math.sign(facing || 1) * Math.max(0.12, Math.abs(facing)), 1);
 				// Sous l'eau, le masque et le tuba restent alignés sur la tête.
 				// Au hourra, on se redresse sur le vélo.
 				const proud = game.vehicle === 'route' ? -0.75 : game.vehicle === 'jet' ? 0 : -0.4;
@@ -1163,7 +1168,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					ctx.translate(-pivot, 0);
 					drawVehicle(
 						game.vehicle,
-						game.spin,
+						// Retourné, le dessin est en miroir : la roue et les pédales tournent alors en sens inverse.
+						facing < 0 ? -game.spin : game.spin,
 						true,
 						still ? game.t : 0,
 						wet > 0.2 || game.phase === 'shore'
@@ -1875,6 +1881,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		/** Nouveau voyage : rien ne doit rester du précédent. */
 		reset() {
 			braked = effort = rush = kiteShow = 0;
+			facing = 1;
 			ambient = -9;
 			rising = [];
 		},

@@ -16,7 +16,7 @@ export type Ending = '' | 'jet' | 'stars';
 export type GameEvent =
 	| { type: 'place'; place: string; vehicle: VehicleId }
 	| { type: 'stylish' | 'careful' | 'mishap'; hazard: Hazard }
-	| { type: 'met' | 'fled'; meet: string }
+	| { type: 'met' | 'fled' | 'back'; meet: string }
 	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
 	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
@@ -93,6 +93,12 @@ export type Game = {
 	lake: boolean;
 	/** Abscisse où le skateboard lancé sur le lac commence à couler ; 0 s'il ne surfe pas. */
 	surfTo: number;
+	/** Point le plus loin atteint : en reculant, rien de déjà passé ne se redéclenche. */
+	reach: number;
+	/** Limite de la marche arrière du monocycle ; 0 s'il ne peut pas reculer. */
+	floor: number;
+	/** L'animal enfui est revenu : une seconde rencontre est possible. */
+	retry: boolean;
 	kiteOpen: boolean;
 	kiteUsed: boolean;
 	charge: number;
@@ -335,6 +341,9 @@ export function createGame(hasStars = false): Game {
 		raised: false,
 		lake: false,
 		surfTo: 0,
+		reach: 120,
+		floor: 0,
+		retry: false,
 		kiteOpen: false,
 		kiteUsed: false,
 		charge: 0,
@@ -529,7 +538,21 @@ function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lif
 	}
 }
 /** Freiner l'emporte sur accélérer ; sans action, on revient à l'allure normale. */
-export function step(g: Game, dt: number, braking: boolean, pushing = false, lifting = false) {
+/**
+ * Demi-tour : propre au monocycle, quand il veut. Seule limite, `floor` : l'endroit où il a été
+ * pris, puis l'entrée ou la sortie de la dernière galerie, car un chemin choisi l'est pour de bon.
+ */
+const REVERSE = { speed: -110, comeback: 60 };
+export const reversible = (g: Game) =>
+	g.vehicle === 'mono' && g.floor > 0 && g.phase === 'ride' && !g.stopped;
+export function step(
+	g: Game,
+	dt: number,
+	braking: boolean,
+	pushing = false,
+	lifting = false,
+	reversing = false
+) {
 	if (g.over) return;
 	g.t += dt;
 	if (g.phase !== 'ride') {
@@ -546,7 +569,10 @@ export function step(g: Game, dt: number, braking: boolean, pushing = false, lif
 		}
 		return;
 	}
-	const before = g.x,
+	const backward = reversing && reversible(g);
+	if (backward) braking = pushing = false;
+	const last = g.x,
+		before = Math.max(g.x, g.reach),
 		weather = weatherAt(g.x),
 		wet = wetness(g),
 		cable = onCable(g),
@@ -578,9 +604,14 @@ export function step(g: Game, dt: number, braking: boolean, pushing = false, lif
 		gain = 320;
 	} else if (pulled) gain = 220;
 	if (braking) target = k.slow;
+	if (backward) target = g.x > g.floor ? REVERSE.speed : 0;
 	target = Math.min(target, 640);
 	// Roue libre : sans freiner, l'élan ne se perd que lentement.
-	let loss = braking ? k.brake * v.brake * grip * (1 - 0.4 * slope) * (1 + 1.5 * wet) : k.coast + 200 * wet;
+	let loss = backward
+		? k.brake * v.brake
+		: braking
+			? k.brake * v.brake * grip * (1 - 0.4 * slope) * (1 + 1.5 * wet)
+			: k.coast + 200 * wet;
 	if (cable && !braking) {
 		target = Math.max(g.v, ZIP.max);
 		gain = ZIP.rise + (sprint ? ZIP.push : 0);
@@ -595,6 +626,11 @@ export function step(g: Game, dt: number, braking: boolean, pushing = false, lif
 	g.v += Math.max(-loss * dt, Math.min(gain * dt, target - g.v));
 	g.x += g.v * dt;
 	g.spin += g.v * dt;
+	if (g.v < 0 && g.x < g.floor) {
+		g.x = g.floor;
+		g.v = 0;
+	}
+	g.reach = Math.max(g.reach, g.x);
 	// Avec le jetpack, on décolle sans s'arrêter ; sinon on s'arrête toujours avant le vide.
 	if (!g.hasJet && !g.hasStars) g.v = Math.min(g.v, Math.sqrt(Math.max(0, 320 * (EDGE - g.x))) + 12);
 	if (g.x >= EDGE) {
@@ -630,11 +666,25 @@ export function step(g: Game, dt: number, braking: boolean, pushing = false, lif
 	if (surfs && !surfing(g) && g.lake) g.events.push({ type: 'dive' });
 	if (!c) return;
 	const at = (local: number) => before < c.x + local && g.x >= c.x + local;
+	/** Passage vers l'avant, même si l'endroit a déjà été vu avant un demi-tour. */
+	const cross = (local: number) => last < c.x + local && g.x >= c.x + local;
+	// Demi-tour jusque dans le croisement précédent : on y retrouve son animal.
+	const earlier: Crossing | undefined = crossings[g.index - 1];
+	if (g.v < 0 && !g.path && earlier && g.x < earlier.x + LENGTH) {
+		const { place, meet } = earlier.paths[0];
+		g.index -= 1;
+		g.pick = 0;
+		g.animal = !g.places.includes(place) ? 'asleep' : g.meets.includes(meet) ? 'met' : 'fled';
+		return;
+	}
 	if (!g.path)
 		for (const path of [2, 1] as const)
-			if (g.pick === path && at(shapes[path].from)) {
+			if (g.pick === path && cross(shapes[path].from)) {
 				g.path = path;
 				g.pick = 0;
+				// Dans la galerie, tout est à découvrir, même si l'on était allé plus loin en surface.
+				g.reach = g.x;
+				if (g.floor) g.floor = g.x;
 			}
 	const data = c.paths[g.path],
 		s = shapeOf(c, g.path);
@@ -664,6 +714,8 @@ export function step(g: Game, dt: number, braking: boolean, pushing = false, lif
 		g.vehicle = data.vehicle;
 		g.changed = g.t;
 		g.animal = 'asleep';
+		g.floor = data.vehicle === 'mono' ? g.x : 0;
+		g.retry = false;
 		g.places.push(data.place);
 		g.events.push({ type: 'place', place: data.place, vehicle: data.vehicle });
 	}
@@ -674,9 +726,17 @@ export function step(g: Game, dt: number, braking: boolean, pushing = false, lif
 	}
 	const local = g.x - c.x,
 		limit = g.vehicle === 'mono' ? k.calmMono : k.calm;
-	if (local >= s.zone && local < s.zone + 100 && g.animal !== 'fled')
+	if (local >= s.zone && local < s.zone + 100 && g.animal !== 'fled' && g.animal !== 'met')
 		g.animal = g.v > limit ? 'alert' : 'asleep';
-	if (at(s.zone + 100)) {
+	// Reculer assez loin laisse à l'animal enfui le temps de revenir se coucher.
+	if (g.animal === 'fled' && g.floor && local < s.zone - REVERSE.comeback) {
+		g.animal = 'asleep';
+		g.retry = true;
+		g.events.push({ type: 'back', meet: data.meet });
+	}
+	const again = g.retry && last < c.x + s.zone + 100 && g.x >= c.x + s.zone + 100;
+	if (at(s.zone + 100) || again) {
+		g.retry = false;
 		if (g.v <= limit) {
 			g.animal = 'met';
 			g.meets.push(data.meet);
@@ -686,7 +746,8 @@ export function step(g: Game, dt: number, braking: boolean, pushing = false, lif
 			g.events.push({ type: 'fled', meet: data.meet });
 		}
 	}
-	if (at(s.to) || at(LENGTH)) {
+	if (cross(s.to) || cross(LENGTH)) {
+		if (g.path && g.floor) g.floor = g.x;
 		g.path = 0;
 		if (local >= LENGTH) {
 			g.index += 1;
