@@ -138,6 +138,21 @@ const bikeLines: readonly Point[] = [
 const starOrder = [1, 9, 6, 4, 2, 10, 8, 0, 5, 7, 11, 3];
 const starOf = (name: string) => starOrder[starNames.indexOf(name)];
 
+/** Rafale : un trait effilé qui file le long d'une courbe, parfois terminé par une boucle. */
+type Gust = {
+	at: number;
+	life: number;
+	x: number;
+	/** Hauteur au-dessus du sol. */
+	up: number;
+	length: number;
+	way: number;
+	wave: number;
+	curl: number;
+	force: number;
+	leaf: boolean;
+};
+
 /** Écart entre les deux points d'appui au sol ; nul pour une seule roue. */
 const wheelbase: Record<VehicleId, number> = {
 	start: 40,
@@ -177,6 +192,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		rush = 0,
 		kiteShow = 0,
 		ambient = -9;
+	/** Rafales en cours, nées au hasard là où souffle le vent. */
+	let gusts: Gust[] = [];
+	let gustAt = 0;
 	let rising: { star: number; at: number }[] = [];
 
 	let col: Palette = day;
@@ -1531,24 +1549,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			}
 			ctx.globalAlpha = 1;
 		}
-		if (still && !under && Math.abs(weather.wind) > 0.1) {
-			ctx.globalAlpha = Math.abs(weather.wind) * 0.5;
-			for (let i = 0; i < 9; i += 1) {
-				const span = right - left,
-					wx = left + ((((i * 211 + game.t * weather.wind * 330 - game.x * 0.6) % span) + span) % span),
-					wy = groundY(wx) - 30 - ((i * 47) % 150);
-				line(
-					[
-						[wx, wy],
-						[wx + 40, wy - 4],
-						[wx + 66, wy]
-					],
-					2,
-					col.road
-				);
-			}
-			ctx.globalAlpha = 1;
-		}
+		blow(weather.wind, ahead, still === 1 && !under);
+
 		// Objets encore hors de l'écran : icônes au bord droit, pour choisir en connaissance de cause.
 		if (
 			lower &&
@@ -1850,6 +1852,77 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.globalAlpha = reveal * (0.65 + (still ? Math.sin(now / 500 + i * 1.7) * 0.25 : 0.25));
 			disc(x, y + ((i * 7) % 13) - 4, 2 + (i % 3) * 0.8, '#fff3c4');
 		});
+		ctx.globalAlpha = 1;
+	}
+	/** Vent : fait naître les rafales et dessine celles qui vivent encore. */
+	function blow(wind: number, ahead: number, visible: boolean) {
+		const now = game.t,
+			force = Math.abs(wind),
+			any = (from: number, to: number) => from + Math.random() * (to - from);
+		if (gustAt > now + 2) gustAt = now;
+		if (visible && running && force > 0.1 && now > gustAt) {
+			// Plus le vent est fort, plus elles se suivent ; jamais à intervalle régulier.
+			gustAt = now + any(0.12, 0.5) / force;
+			const way = Math.sign(wind);
+			gusts.push({
+				at: now,
+				life: any(0.8, 1.4),
+				x: game.x + any(way > 0 ? -0.25 : 0, way > 0 ? 0.7 : 1) * ahead,
+				up: any(28, 210),
+				length: any(90, 210),
+				way,
+				wave: any(5, 13) * (Math.random() < 0.5 ? -1 : 1),
+				curl: Math.random() < 0.35 ? any(9, 15) : 0,
+				force,
+				leaf: Math.random() < 0.45
+			});
+		}
+		gusts = gusts.filter((g) => now >= g.at && now - g.at < g.life);
+		if (!visible) return;
+		for (const g of gusts) drawGust(g, (now - g.at) / g.life);
+	}
+	/** `f` : avancée de la rafale, de 0 à 1. La tête file devant, la queue la rattrape. */
+	function drawGust(g: Gust, f: number) {
+		const y = groundY(g.x) - g.up,
+			drift = f * 130,
+			loop = g.curl ? 0.62 : 1;
+		const at = (u: number): Point => {
+			const v = Math.min(u, loop) / loop,
+				straight = g.length * loop;
+			const x = v * straight,
+				h = Math.sin(v * Math.PI * 1.5) * g.wave;
+			if (u <= loop) return [g.x + g.way * (x + drift), y + h];
+			// Boucle finale, enroulée vers le haut et de plus en plus serrée.
+			const turn = ((u - loop) / (1 - loop)) * Math.PI * 1.7,
+				radius = g.curl * (1 - ((u - loop) / (1 - loop)) * 0.45);
+			return [g.x + g.way * (x + drift + Math.sin(turn) * radius), y + h - g.curl + Math.cos(turn) * radius];
+		};
+		const head = Math.min(1, f * 1.7),
+			tail = Math.max(0, f * 1.7 - 0.7),
+			steps = 26;
+		ctx.lineCap = 'round';
+		for (let i = 0; i < steps; i += 1) {
+			const a = tail + ((head - tail) * i) / steps,
+				b = tail + ((head - tail) * (i + 1)) / steps;
+			const taper = Math.sin((Math.PI * (i + 1)) / (steps + 1));
+			ctx.globalAlpha = 0.42 * g.force * Math.sin(Math.PI * f) * (0.35 + taper * 0.65);
+			line([at(a), at(b)], 0.7 + taper * 2.3, col.road);
+		}
+		if (g.leaf) {
+			const [lx, ly] = at(Math.min(loop, 0.15 + f * 0.85));
+			ctx.globalAlpha = Math.sin(Math.PI * f) * 0.9;
+			placed(
+				lx,
+				ly + 9 + Math.sin(f * 9) * 7,
+				() => {
+					ctx.beginPath();
+					ctx.ellipse(0, 0, 5, 2.2, 0, 0, 7);
+					ctx.fillStyle = col.tree;
+					ctx.fill();
+				},
+				g.way * f * 7 + g.wave
+			);
+		}
 		ctx.globalAlpha = 1;
 	}
 	/** Mer de brume au fond du vide ; redessinée devant l'ours quand il y nage. */
@@ -2289,6 +2362,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		reset() {
 			braked = effort = rush = kiteShow = 0;
 			facing = 1;
+			gusts = [];
+			gustAt = 0;
 			drive = 0;
 			ambient = -9;
 			rising = [];
