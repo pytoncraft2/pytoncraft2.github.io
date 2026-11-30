@@ -33,6 +33,7 @@
 	} from '#lib/balade/rules.js';
 	import {
 		atCliff,
+		bearAtCliff,
 		canRide,
 		canTurnBack,
 		describePath,
@@ -310,6 +311,10 @@
 			case 'end':
 				finish(game.ending, game.places, game.meets);
 				break;
+			case 'charging':
+				say(messages.charging);
+				navigator.vibrate?.(touch && !reduced ? [30, 40, 30] : 0);
+				break;
 			case 'flight':
 				unlatch();
 				say(messages.flight);
@@ -346,6 +351,10 @@
 		leave: 'Retour sur la route',
 		gallop: 'Au galop ! Appuyer sur → quand il touche le sol',
 		unison: 'À l’unisson !',
+		charging: 'Le vide ! Appuyer quand il touche le rocher',
+		leap: 'Il saute !',
+		short: 'Trop court…',
+		splash: 'L’ours nage dans la brume',
 		mount: 'L’ours s’est réveillé. En route, sur son dos !',
 		snore: 'Un œil énorme s’ouvre, puis se referme…',
 		swim: 'L’ours nage',
@@ -360,6 +369,10 @@
 				? 'Votre voyage a tracé la route !'
 				: ending === 'jet'
 					? 'Vous avez atteint l’autre rive !'
+					: ending === 'leap'
+						? 'Un ours a sauté la falaise !'
+					: ending === 'swim'
+						? 'Un ours a traversé la brume à la nage !'
 					: fresh
 						? `Vous avez découvert ${fresh} ${plural} !`
 						: 'Belle balade !';
@@ -471,8 +484,8 @@
 		showWalk();
 	}
 
-	function crossVoid() {
-		const ending = walkEnding(walk, notebook.meets.size, total);
+	function crossVoid(chosen?: Ending) {
+		const ending = chosen ?? walkEnding(walk, notebook.meets.size, total);
 		game.ending = ending;
 		if (ending) {
 			game.phase = 'shore';
@@ -731,9 +744,13 @@
 			<p>{walk.story}</p>
 			<div class="actions column">
 				{#if atCliff(walk)}
-					<button class="action primary" type="button" onclick={crossVoid}>
+					<button class="action primary" type="button" onclick={() => crossVoid()}>
 						{starCount >= total ? 'Suivre la route d’étoiles' : walk.hasJet ? 'S’envoler en jetpack' : 'Camper face à l’autre rive'}
 					</button>
+					{#if bearAtCliff(walk)}
+						<button class="action" type="button" onclick={() => crossVoid('leap')}>Sauter la falaise à dos d’ours</button>
+						<button class="action" type="button" onclick={() => crossVoid('swim')}>Foncer sans prendre d’appui</button>
+					{/if}
 				{:else if walk.path === null}
 					{#each openPaths(walk) as path (path)}
 						<button class="action" type="button" onclick={() => pickPath(path)}>

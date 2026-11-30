@@ -164,3 +164,6 @@ export function rideBear(walk: Walk): Walk {
 
 /** Chemins possibles : en surface seulement, à dos d'ours. */
 export const openPaths = (walk: Walk): readonly PathIndex[] => (walk.vehicle === 'bear' ? [0] : [0, 1, 2]);
+
+/** À dos d'ours, la falaise laisse le choix : sauter, foncer trop court, ou s'arrêter. */
+export const bearAtCliff = (walk: Walk) => atCliff(walk) && walk.vehicle === 'bear';

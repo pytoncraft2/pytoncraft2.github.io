@@ -10,8 +10,9 @@ export type Extra = 'kite' | 'jet';
 /** 0 : surface, 1 : galerie courte, 2 : galerie profonde. */
 export type PathIndex = 0 | 1 | 2;
 export type AnimalState = 'asleep' | 'alert' | 'met' | 'fled';
-export type Phase = 'ride' | 'flight' | 'stars' | 'camp' | 'shore';
-export type Ending = '' | 'jet' | 'stars';
+/** `leap` : saut de l'ours ; `swim` : il a sauté trop court et nage dans la brume. */
+export type Phase = 'ride' | 'flight' | 'stars' | 'leap' | 'swim' | 'camp' | 'shore';
+export type Ending = '' | 'jet' | 'stars' | 'leap' | 'swim';
 
 export type GameEvent =
 	| { type: 'place'; place: string; vehicle: VehicleId }
@@ -19,7 +20,7 @@ export type GameEvent =
 	| { type: 'met' | 'fled' | 'back'; meet: string }
 	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
 	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
-	| { type: 'gallop' | 'unison' }
+	| { type: 'gallop' | 'unison' | 'charging' | 'leap' | 'short' | 'splash' }
 	| { type: 'grove' | 'leave' | 'mount' | 'snore' | 'swim' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
 	| { type: 'road' | 'flight' | 'camp' | 'shore' | 'end' };
@@ -123,6 +124,11 @@ export type Game = {
 	judged: number;
 	galloped: boolean;
 	unison: boolean;
+	/** Lancé vers le vide, et dernier appui réussi sur le rocher. */
+	charging: boolean;
+	leapReady: boolean;
+	/** Vitesse au départ du saut. */
+	leapV: number;
 	kiteOpen: boolean;
 	kiteUsed: boolean;
 	charge: number;
@@ -396,6 +402,9 @@ export function createGame(hasStars = false, friends = 0): Game {
 		judged: -1,
 		galloped: false,
 		unison: false,
+		charging: false,
+		leapReady: false,
+		leapV: 0,
 		kiteOpen: false,
 		kiteUsed: false,
 		charge: 0,
@@ -604,7 +613,16 @@ const TURN = 2 * Math.PI;
  * Rotation de la foulée, en radians par unité parcourue. Au-delà de 300, le pas s'allonge : sans cela
  * la cadence deviendrait trop rapide pour être suivie longtemps.
  */
-export const strideRate = (g: Game) => 1 / (19 + g.gallop * 16 + Math.max(0, g.v - 300) * 0.03);
+export const strideRate = (g: Game) => {
+	const usual = 1 / (19 + g.gallop * 16 + Math.max(0, g.v - 300) * 0.03);
+	const left = LEAP.rock - g.x;
+	if (!g.charging || left < 1 || left > 760) return usual;
+	// À l'approche du vide, il ajuste sa foulée pour toucher le sol exactement sur le rocher.
+	const turns = Math.max(Math.floor(g.stride / TURN) + 1, Math.round((g.stride + left * usual) / TURN));
+	return Math.max(usual * 0.6, Math.min(usual * 1.5, (turns * TURN - g.stride) / left));
+};
+/** Le grand saut : rocher de la dernière foulée, vitesses pour s'élancer et pour réussir. */
+export const LEAP = { rock: EDGE - 110, dare: 330, clear: 400, height: 200 };
 /** Entretenu par les appuis, le galop tient même si la vitesse baisse un peu entre deux foulées. */
 export const galloping = (g: Game) =>
 	g.vehicle === 'bear' &&
@@ -649,6 +667,8 @@ export function beat(g: Game, wide = false): 0 | 1 | 2 {
 	if (!grade) return 0;
 	g.beatAt = g.t;
 	g.beatGrade = grade;
+	const contact = g.x - (g.stride - nearest * TURN) / strideRate(g);
+	if (g.charging && Math.abs(contact - LEAP.rock) < 40) g.leapReady = true;
 	g.drive = Math.min(1, g.drive + (grade === 2 ? BEAT.gain : BEAT.half));
 	if (g.drive >= 1 && !g.unison) {
 		g.unison = true;
@@ -656,8 +676,72 @@ export function beat(g: Game, wide = false): 0 | 1 | 2 {
 	}
 	return grade;
 }
+/** Saut de l'ours : montée lourde, long sommet un peu ralenti, chute franche. */
+function stepLeap(g: Game, dt: number, braking: boolean, pushing: boolean) {
+	const p = Math.max(0, Math.min(1, (g.x - EDGE) / (LANDING - EDGE)));
+	g.v = 600 - 230 * Math.sin(Math.PI * p);
+	g.x = Math.min(LANDING, g.x + g.v * dt);
+	// Les touches le penchent : sans effet sur l'arrivée, seulement sur l'allure.
+	g.vy += ((braking ? -1 : pushing ? 1 : 0) - g.vy) * Math.min(1, dt * 4);
+	// Les pattes s'étirent puis restent tendues ; en voyant le sol, il mouline, de moins en moins vite.
+	const turned = g.stride % TURN;
+	if (p < 0.66) g.stride += Math.min(dt * 5, (Math.PI - turned + TURN) % TURN);
+	else g.stride += dt * 12 * smooth((p - 0.66) / 0.1) * (1 - smooth((p - 0.88) / 0.12));
+	const q = (g.x - EDGE) / (LANDING - EDGE);
+	g.y = groundY(EDGE) + (groundY(LANDING) - groundY(EDGE)) * q - LEAP.height * Math.sin(Math.PI * q ** 0.9);
+	if (g.x >= LANDING) land(g, 'leap');
+}
+/** Trop court : il tombe dans la brume, la traverse à la nage, et l'air le soulève jusqu'à la rive. */
+function stepSwim(g: Game, dt: number, braking: boolean, pushing: boolean) {
+	const depth = FLIGHT.mist + SWIM - 8,
+		wall = FAR - 80;
+	if (!g.misted) {
+		g.vy += 300 * dt;
+		g.x += g.v * dt;
+		g.y += g.vy * dt;
+		if (g.y >= depth) {
+			g.y = depth;
+			g.vy = 0;
+			g.misted = true;
+			g.events.push({ type: 'splash' });
+		}
+		return;
+	}
+	if (g.x < wall) {
+		const target = braking ? 90 : pushing ? 330 : 210;
+		g.v += Math.max(-260 * dt, Math.min(150 * dt, target - g.v));
+		g.x = Math.min(wall, g.x + g.v * dt);
+		g.stride += dt * (3 + g.v / 60);
+		return;
+	}
+	if (g.y > groundY(FAR) - 14) {
+		g.v = 0;
+		g.y -= 120 * dt;
+		g.stride += dt * 3;
+		return;
+	}
+	g.v = 130;
+	g.x += g.v * dt;
+	g.stride += dt * 5;
+	if (g.x > FAR + 110) {
+		g.y = groundY(g.x);
+		land(g, 'swim');
+	}
+}
+function land(g: Game, ending: Ending) {
+	g.ending = ending;
+	g.phase = 'shore';
+	g.rest = SHOW;
+	g.v = 0;
+	g.vy = 0;
+	g.groundAt = g.t;
+	g.groundX = g.x;
+	g.events.push({ type: 'shore' });
+}
 function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lifting: boolean) {
 	if (g.phase === 'flight') stepFlight(g, dt, braking, pushing, lifting);
+	else if (g.phase === 'leap') stepLeap(g, dt, braking, pushing);
+	else if (g.phase === 'swim') stepSwim(g, dt, braking, pushing);
 	else if (g.phase === 'stars') {
 		const target = braking ? defaults.slow : defaults.cruise * (pushing ? vehicles[g.vehicle].top : 1);
 		g.v += Math.max(-120 * dt, Math.min(120 * dt, target - g.v));
@@ -816,12 +900,32 @@ export function step(
 	}
 	g.reach = Math.max(g.reach, g.x);
 	// Avec le jetpack, on décolle sans s'arrêter ; sinon on s'arrête toujours avant le vide.
-	if (!g.hasJet && !g.hasStars) g.v = Math.min(g.v, Math.sqrt(Math.max(0, 320 * (EDGE - g.x))) + 12);
+	const safe = Math.sqrt(Math.max(0, 320 * (EDGE - g.x))) + 12;
+	// Lancé en rythme, l'ours ne s'arrête plus : le vide est pour lui une foulée comme une autre.
+	const dares = !braking && galloping(g) && g.v >= LEAP.dare && g.t - g.triedAt < BEAT.rest;
+	if (dares && !g.charging && (g.v > safe || g.x > EDGE - 560) && g.x > EDGE - 900) {
+		g.charging = true;
+		g.events.push({ type: 'charging' });
+	}
+	// Freiner tôt annule l'élan ; trop près du bord, il est trop tard pour s'arrêter.
+	if (g.charging && braking && g.x < EDGE - 420) g.charging = false;
+	if (!g.hasJet && !g.hasStars && !g.charging) g.v = Math.min(g.v, safe);
 	if (g.x >= EDGE) {
 		g.x = EDGE;
 		g.surge = 0;
 		g.kiteOpen = false;
-		if (g.hasStars) {
+		if (g.charging && g.leapReady && g.v >= LEAP.clear) {
+			g.phase = 'leap';
+			g.leapV = g.v;
+			g.y = groundY(g.x);
+			g.events.push({ type: 'leap' });
+		} else if (g.charging && !g.hasStars) {
+			g.phase = 'swim';
+			g.y = groundY(g.x);
+			g.vy = -170;
+			g.v = Math.min(g.v, 420);
+			g.events.push({ type: 'short' });
+		} else if (g.hasStars) {
 			g.phase = 'stars';
 			g.y = groundY(g.x);
 			g.events.push({ type: 'road' });

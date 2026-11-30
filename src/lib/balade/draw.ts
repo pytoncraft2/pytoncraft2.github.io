@@ -11,6 +11,7 @@ import {
 	FLIGHT,
 	GROVE,
 	LAKE,
+	LEAP,
 	LANDING,
 	SHOW,
 	WORD,
@@ -540,12 +541,17 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	function drawBear(t: number, withRider: boolean) {
 		const fur = '#7a5640',
 			dark = '#5d4030',
-			swims = game.lake && game.phase === 'ride';
-		const pace = withRider && !(reduced && swims) ? game.stride : 0;
-		const gallop = withRider ? game.gallop : 0;
-		const reach = withRider && (game.v > 5 || swims) ? 15 + gallop * 13 : 0;
+			swims = (game.lake && game.phase === 'ride') || game.phase === 'swim';
+		const flown = game.phase === 'leap' && withRider;
+		const progress = flown ? (game.x - EDGE) / (LANDING - EDGE) : 0;
+		// En mouvement réduit, il garde la pose en vol et à la nage.
+		const pace = reduced && flown ? Math.PI : withRider && !(reduced && swims) ? game.stride : 0;
+		const gallop = !withRider ? 0 : flown ? 1 : game.phase === 'swim' ? 0 : game.gallop;
+		// Juste avant de se poser, les pattes se ramènent sous lui.
+		const reach =
+			withRider && (game.v > 5 || swims) ? (15 + gallop * 13) * (1 - smooth((progress - 0.9) / 0.1)) : 0;
 		// Au galop, le corps bondit : il retombe net à chaque tour de foulée, l'instant où il faut appuyer.
-		const leap = Math.abs(Math.sin(pace / 2)) * gallop * (13 + game.drive * 9);
+		const leap = flown ? 0 : Math.abs(Math.sin(pace / 2)) * gallop * (13 + game.drive * 9);
 		const walk = (Math.sin(pace * 2) - 1) * (1 - gallop);
 		const bob = reach ? walk - leap : Math.sin(t * 2) * 0.8 - 0.8;
 		const rock = reach ? -Math.sin(pace) * gallop * 0.07 : 0;
@@ -590,7 +596,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		if (withRider) {
 			// Le cycliste, minuscule, assis derrière les épaules.
 			// Il décolle un peu de la fourrure entre deux chocs.
-			const hip = -97 - leap * 0.3,
+			// Il décolle un peu de la fourrure entre deux chocs, et flotte au sommet du saut.
+			const hip = -97 - leap * 0.3 - (flown ? Math.sin(Math.PI * progress) * 12 : 0),
 				body = bend(-2, hip);
 			shoulder = body(2, hip - 17);
 			leg(-2, hip, 12, hip + 17, 13, 13);
@@ -1022,7 +1029,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560),
 			ahead = w / scale;
 		const cam = game.x - ahead * (0.2 - rush * 0.08 - drive * 0.03 + (1 - facing) * 0.15 * (reduced ? 0 : 1)),
-			oy = Math.min(h * 0.5 - 265 * scale, h - 92 - 460 * scale);
+			framing = Math.min(h * 0.5 - 265 * scale, h - 92 - 460 * scale),
+			// En l'air, la caméra monte juste assez pour garder la tête à l'écran.
+			tall = game.vehicle === 'bear' ? 150 : 85,
+			oy = airborneOrShore() ? Math.max(framing, 26 - (game.y - tall) * scale) : framing;
 		view = { scale, cam, oy };
 		// Vitesse ressentie : la caméra prend de l'avance (sauf en mouvement réduit).
 		const fast = Math.max(0, Math.min(1, (game.v / defaults.cruise - 1.1) / 0.8));
@@ -1091,7 +1101,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ridge(horizon, 60 * scale, 170 * scale, cam * 0.35 * still, col.near, w, h);
 		if (game.phase === 'shore') fireworks(w, horizon, still);
 
-		ctx.translate(0, oy);
+		// L'impact secoue le paysage un court instant.
+		const jolt = game.ending === 'leap' && still ? Math.max(0, 1 - (game.t - game.groundAt) / 0.45) : 0;
+		ctx.translate(0, oy + Math.sin(game.t * 60) * 7 * jolt);
 		ctx.scale(scale, scale);
 		ctx.translate(-cam, 0);
 		const left = cam - 40,
@@ -1268,6 +1280,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			})
 		);
 		const airborne = airborneOrShore();
+		if (right > LEAP.rock - 120 && left < LEAP.rock + 120) rock(still);
 		starRoad(left, right, still, now);
 		const wet = wetness(game),
 			cable = onCable(game),
@@ -1294,16 +1307,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			);
 			ctx.globalAlpha = 1;
 		}
-		if (right > CLIFF && left < FAR) {
-			const top: Point[] = [];
-			for (let x = Math.max(CLIFF, left); x <= Math.min(FAR, right); x += 20)
-				top.push([x, FLIGHT.mist - 6 + Math.sin(x / 70 + (still ? game.t * 0.8 : 0)) * 7]);
-			if (top.length > 1) {
-				ctx.globalAlpha = 0.28;
-				poly([...top, [top[top.length - 1][0], bottom], [top[0][0], bottom]], '#d4e9ea');
-				ctx.globalAlpha = 1;
-			}
-		}
+		if (right > CLIFF && left < FAR) mist(left, right, bottom, still, 0.28);
+
 		// Le corps répond aussitôt à la commande : c'est lui, et non le bouton, qui montre l'effort.
 		braked += ((braking ? 1 : 0) - braked) * 0.15;
 		effort += ((pushing && !braking ? 1 : 0) - effort) * 0.15;
@@ -1318,6 +1323,23 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		facing += ((game.phase === 'ride' && game.v < 0 ? -1 : 1) - facing) * 0.14;
 		drive += (game.drive - drive) * 0.06;
 		if (galloping(game)) strideMarks(still);
+		// L'atterrissage de l'ours soulève un grand nuage.
+		const landed = game.t - game.groundAt;
+		if (game.phase === 'shore' && game.vehicle === 'bear' && still && landed < 0.9) {
+			const f = landed / 0.9;
+			ctx.globalAlpha = (1 - f) * 0.8;
+			for (let i = 0; i < 18; i += 1) {
+				const side = i % 2 ? 1 : -1,
+					d = 20 + i * 7;
+				disc(
+					game.x + side * d * (0.4 + f),
+					y - 4 - f * (18 + (i % 4) * 14),
+					(6 + (i % 3) * 3) * (1 - f * 0.6),
+					col.road
+				);
+			}
+			ctx.globalAlpha = 1;
+		}
 		// Cabriole d'autant plus franche que le choc était rapide.
 		const gone = game.stopped ? (game.stoppedFor - game.stopped) / 0.7 : 1;
 		const flip =
@@ -1432,8 +1454,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				? tilt + flip * Math.PI * 2
 				: game.phase === 'flight'
 					? Math.max(-0.2, Math.min(0.35, (game.v - 150) / 700 + game.vy / 1400))
-					: tilt
+					: game.phase === 'leap'
+						? -0.3 + ((game.x - EDGE) / (LANDING - EDGE)) * 0.6 + game.vy * 0.18
+						: tilt
 		);
+		if (game.phase === 'swim') mist(left, right, bottom, still, 0.45);
 		if (game.hasJet && !airborne) placed(game.x - 13, y - hop - 42, foldedJet, -0.2);
 		water(left, right, still);
 		// Replié, le cerf-volant tient sur le dos ; ouvert, il se déplie au bout de sa ficelle.
@@ -1830,7 +1855,49 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		});
 		ctx.globalAlpha = 1;
 	}
-	const airborneOrShore = () => game.phase === 'flight' || game.phase === 'stars' || game.phase === 'shore';
+	/** Mer de brume au fond du vide ; redessinée devant l'ours quand il y nage. */
+	function mist(left: number, right: number, bottom: number, still: number, alpha: number) {
+		const top: Point[] = [];
+		for (let x = Math.max(CLIFF, left); x <= Math.min(FAR, right); x += 20)
+			top.push([x, FLIGHT.mist - 6 + Math.sin(x / 70 + (still ? game.t * 0.8 : 0)) * 7]);
+		if (top.length < 2) return;
+		ctx.globalAlpha = alpha;
+		poly([...top, [top[top.length - 1][0], bottom], [top[0][0], bottom]], '#d4e9ea');
+		ctx.globalAlpha = 1;
+	}
+	/** Rocher plat de la dernière foulée ; il s'éclaire quand l'ours est lancé. */
+	function rock(still: number) {
+		placed(LEAP.rock + 6, groundY(LEAP.rock), () => {
+			const lit = game.charging ? 0.55 + (still ? Math.sin(game.t * 9) * 0.2 : 0) : 0;
+			if (lit) {
+				ctx.globalAlpha = lit * 0.5;
+				ctx.beginPath();
+				ctx.ellipse(0, 0, 120, 26, 0, 0, 7);
+				ctx.fillStyle = '#f2b45a';
+				ctx.fill();
+				ctx.globalAlpha = 1;
+			}
+			poly(
+				[
+					[-78, 4],
+					[-64, -5],
+					[62, -6],
+					[80, 4]
+				],
+				'#77727a'
+			);
+			poly(
+				[
+					[-64, -5],
+					[62, -6],
+					[54, -1],
+					[-56, 0]
+				],
+				lit ? '#f2b45a' : '#98929a'
+			);
+		});
+	}
+	const airborneOrShore = () => game.phase !== 'ride' && game.phase !== 'camp';
 	/** Cycliste suspendu au câble, 90 au-dessus de ses pieds, véhicule rangé sur le dos. */
 	function hanging(kind: VehicleId, t: number) {
 		const sway = Math.sin(t * 2.6) * 4 - game.v * 0.03;
