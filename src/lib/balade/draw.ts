@@ -412,16 +412,28 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			}
 		} else {
 			const y = -14 + Math.sin(t * 3) * 3;
-			ctx.fillStyle = '#b84d45';
-			ctx.fillRect(-11, y - 35, 8, 20);
+			// Flamme attachée au réacteur, donc penchée avec lui : longue quand on monte, courte sinon.
+			const thrust = withRider && game.phase === 'flight' ? (game.lifting ? 30 : 10) : 0;
+			const tip = y - 4 + thrust + Math.sin(t * (thrust ? 40 : 30)) * 3;
 			poly(
 				[
-					[-11, y - 14],
-					[-3, y - 14],
-					[-8, y - 4 + Math.sin(t * 30) * 3]
+					[-12, y - 15],
+					[-2, y - 15],
+					[-7, tip]
 				],
 				'#f2b45a'
 			);
+			if (thrust)
+				poly(
+					[
+						[-10, y - 15],
+						[-4, y - 15],
+						[-7, y - 10 + thrust * 0.55]
+					],
+					'#fff3c4'
+				);
+			ctx.fillStyle = '#b84d45';
+			ctx.fillRect(-11, y - 35, 8, 20);
 			if (withRider) {
 				leg(0, y - 18, -5, y - 1, 11, 11);
 				leg(0, y - 18, 1, y, 11, 11);
@@ -1039,27 +1051,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				slope
 			);
 			ctx.globalAlpha = 1;
-		}
-		if (game.phase === 'flight') {
-			// Flamme de poussée : longue quand on monte, courte en vol libre.
-			const power = game.lifting ? 1 : 0.35,
-				flick = still ? Math.sin(game.t * 40) * 3 : 0;
-			poly(
-				[
-					[game.x - 13, y - 28],
-					[game.x - 3, y - 28],
-					[game.x - 8, y - 18 + power * 30 + flick]
-				],
-				'#f2b45a'
-			);
-			poly(
-				[
-					[game.x - 11, y - 28],
-					[game.x - 5, y - 28],
-					[game.x - 8, y - 22 + power * 15]
-				],
-				'#fff3c4'
-			);
 		}
 		if (right > CLIFF && left < FAR) {
 			const top: Point[] = [];
