@@ -19,6 +19,7 @@ export type GameEvent =
 	| { type: 'met' | 'fled' | 'back'; meet: string }
 	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
 	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
+	| { type: 'gallop' | 'unison' }
 	| { type: 'grove' | 'leave' | 'mount' | 'snore' | 'swim' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
 	| { type: 'road' | 'flight' | 'camp' | 'shore' | 'end' };
@@ -108,6 +109,20 @@ export type Game = {
 	/** Animaux du carnet : assez nombreux, ils réveillent l'ours. */
 	friends: number;
 	snored: boolean;
+	/** Ours : foulée (il touche le sol à chaque tour), part de galop et élan pris en rythme, de 0 à 1. */
+	stride: number;
+	gallop: number;
+	drive: number;
+	/** Dernier choc au sol, dernier appui réussi et sa précision, foulée déjà jugée. */
+	groundAt: number;
+	groundX: number;
+	beatAt: number;
+	/** Dernier appui, réussi ou non : il entretient le galop. */
+	triedAt: number;
+	beatGrade: number;
+	judged: number;
+	galloped: boolean;
+	unison: boolean;
 	kiteOpen: boolean;
 	kiteUsed: boolean;
 	charge: number;
@@ -370,6 +385,17 @@ export function createGame(hasStars = false, friends = 0): Game {
 		doorAt: -9,
 		friends,
 		snored: false,
+		stride: 0,
+		gallop: 0,
+		drive: 0,
+		groundAt: -9,
+		groundX: 0,
+		beatAt: -9,
+		triedAt: -9,
+		beatGrade: 0,
+		judged: -1,
+		galloped: false,
+		unison: false,
 		kiteOpen: false,
 		kiteUsed: false,
 		charge: 0,
@@ -556,6 +582,80 @@ function stepFlight(g: Game, dt: number, braking: boolean, pushing: boolean, lif
 		g.events.push({ type: 'shore' });
 	}
 }
+/**
+ * Galop en rythme : appuyer quand l'ours touche le sol lui donne de l'élan, au-delà de sa pointe.
+ * Garder l'accélérateur ne donne que le galop ordinaire ; un appui à côté ne retire rien.
+ */
+const BEAT = {
+	perfect: 0.08,
+	good: 0.16,
+	wide: 1.6,
+	// On réagit un peu après avoir vu le choc : la fenêtre est décalée d'autant.
+	late: 0.04,
+	gain: 0.12,
+	half: 0.08,
+	top: 0.453,
+	// Durée pendant laquelle un appui, même manqué, entretient le galop.
+	rest: 3,
+	fade: 0.06
+};
+const TURN = 2 * Math.PI;
+/**
+ * Rotation de la foulée, en radians par unité parcourue. Au-delà de 300, le pas s'allonge : sans cela
+ * la cadence deviendrait trop rapide pour être suivie longtemps.
+ */
+export const strideRate = (g: Game) => 1 / (19 + g.gallop * 16 + Math.max(0, g.v - 300) * 0.03);
+/** Entretenu par les appuis, le galop tient même si la vitesse baisse un peu entre deux foulées. */
+export const galloping = (g: Game) =>
+	g.vehicle === 'bear' &&
+	g.phase === 'ride' &&
+	!g.lake &&
+	(g.gallop > 0.5 || (g.gallop > 0.1 && g.t - g.triedAt < BEAT.rest));
+
+/** Fait avancer la foulée de la distance parcourue, et retient chaque choc au sol. */
+function advanceStride(g: Game, dt: number, braking: boolean) {
+	if (g.vehicle !== 'bear') return;
+	g.gallop += (smooth((g.v - 190) / 110) - g.gallop) * Math.min(1, dt * 4);
+	const before = Math.floor(g.stride / TURN);
+	g.stride += g.lake && g.phase === 'ride' ? dt * 5 : g.v * dt * strideRate(g);
+	if (Math.floor(g.stride / TURN) > before) {
+		g.groundAt = g.t;
+		g.groundX = g.x;
+	}
+	if (galloping(g) && !g.galloped) {
+		g.galloped = true;
+		g.events.push({ type: 'gallop' });
+	}
+	// À la nage, l'élan est mis de côté et retrouvé sur l'autre berge.
+	if (g.lake) {
+		g.triedAt += dt;
+		g.beatAt += dt;
+		return;
+	}
+	const fade = braking ? 0.5 : g.t - g.triedAt > BEAT.rest ? BEAT.fade : 0;
+	g.drive = Math.max(0, g.drive - fade * dt);
+}
+
+/** Appui sur l'accélérateur, jugé d'après le choc le plus proche. Un seul essai par foulée. */
+export function beat(g: Game, wide = false): 0 | 1 | 2 {
+	if (!galloping(g) || g.stopped) return 0;
+	const nearest = Math.round(g.stride / TURN);
+	if (nearest <= g.judged) return 0;
+	g.judged = nearest;
+	g.triedAt = g.t;
+	const seconds = Math.abs((g.stride - nearest * TURN) / (g.v * strideRate(g)) - BEAT.late);
+	const ease = wide ? BEAT.wide : 1;
+	const grade = seconds <= BEAT.perfect * ease ? 2 : seconds <= BEAT.good * ease ? 1 : 0;
+	if (!grade) return 0;
+	g.beatAt = g.t;
+	g.beatGrade = grade;
+	g.drive = Math.min(1, g.drive + (grade === 2 ? BEAT.gain : BEAT.half));
+	if (g.drive >= 1 && !g.unison) {
+		g.unison = true;
+		g.events.push({ type: 'unison' });
+	}
+	return grade;
+}
 function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lifting: boolean) {
 	if (g.phase === 'flight') stepFlight(g, dt, braking, pushing, lifting);
 	else if (g.phase === 'stars') {
@@ -565,6 +665,7 @@ function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lif
 		g.v = Math.min(g.v, 70 + Math.sqrt(Math.max(0, 260 * (LANDING - g.x))));
 		g.x = Math.min(LANDING, g.x + g.v * dt);
 		g.spin += g.v * dt;
+		advanceStride(g, dt, braking);
 		g.y = arcY(g.x);
 		if (g.x >= LANDING) {
 			g.ending = 'stars';
@@ -623,7 +724,8 @@ export function step(
 		open = sheltered(g) || wet > 0.5 ? 0 : 1;
 	announce(g);
 	const wind = weather.wind * open,
-		sprint = pushing && !braking;
+		// En rythme, on ne garde pas la touche : l'appui réussi vaut accélération jusqu'au suivant.
+		sprint = !braking && (pushing || (g.vehicle === 'bear' && g.t - g.triedAt < BEAT.rest));
 	stepKite(g, dt, sprint, wind, weather.storm);
 	if (g.stopped > 0) return;
 	const head = Math.max(0, -wind) * (1 - v.wind),
@@ -637,12 +739,13 @@ export function step(
 	let target =
 		k.cruise *
 			(sprint ? 1 + (v.top - 1) * (1 - 0.7 * wet) : 1) *
+			(1 + g.drive * BEAT.top) *
 			(1 - 0.4 * wet) *
 			gust *
 			(1 + k.relief * slope) *
 			(pulled ? k.pull : 1) +
 		g.boost;
-	let gain = (sprint ? k.push * v.push : k.accel) * (1 - head);
+	let gain = (sprint ? k.push * v.push : k.accel) * (1 - head) * (1 + g.drive * 2);
 	if (g.surge > 0) {
 		target = Math.max(target, g.surgeV);
 		gain = 320;
@@ -657,6 +760,8 @@ export function step(
 		: braking
 			? k.brake * v.brake * grip * (1 - 0.4 * slope) * (1 + 1.5 * wet)
 			: k.coast + 200 * wet;
+	// En rythme, l'ours garde la vitesse acquise : la fin du vent ou une bosse ne la lui reprend pas.
+	if (!braking && galloping(g) && g.t - g.triedAt < BEAT.rest) loss *= 1 - 0.95 * g.drive;
 	if (cable && !braking) {
 		target = Math.max(g.v, ZIP.max);
 		gain = ZIP.rise + (sprint ? ZIP.push : 0);
@@ -671,6 +776,7 @@ export function step(
 	g.v += Math.max(-loss * dt, Math.min(gain * dt, target - g.v));
 	g.x += g.v * dt;
 	g.spin += g.v * dt;
+	advanceStride(g, dt, braking);
 	// Dans la clairière, la limite est le fond du bois.
 	if (g.v < 0 && g.x < g.floor) {
 		g.x = g.floor;

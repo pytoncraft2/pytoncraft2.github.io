@@ -14,9 +14,11 @@
 	} from '#lib/balade/notebook.js';
 	import {
 		CLIFF,
+		beat,
 		choose,
 		createGame,
 		crossings,
+		galloping,
 		groundY,
 		nextPath,
 		owns,
@@ -83,6 +85,7 @@
 	let toastTimer = 0;
 	let reversing = false;
 	let lastBrake = -1000;
+	let felt = -9;
 	let nearCrossing = -1;
 	let nearAnimal = -1;
 	const held: Record<Control, boolean> = { brake: false, push: false, lift: false };
@@ -121,6 +124,8 @@
 	/** Mode par appui : un appui pour agir, un autre pour arrêter. Freiner et accélérer s'excluent. */
 	function flip(control: Control) {
 		let on = !latched[control];
+		// Les fenêtres du rythme sont plus larges dans ce mode.
+		if (control === 'push') beat(game, true);
 		if (control === 'brake') {
 			const wasReversing = reversing && latched.brake;
 			pressBrake();
@@ -155,6 +160,11 @@
 		const pushing = active('push') && !braking;
 		for (; dt > 0; dt -= 1 / 120) step(game, Math.min(dt, 1 / 120), braking, pushing, active('lift'), reversing && braking);
 		for (const event of game.events.splice(0)) handle(event);
+		// Au galop, le téléphone vibre à chaque choc : un repère qui ne passe pas par l'image.
+		if (game.groundAt !== felt) {
+			felt = game.groundAt;
+			if (touch && !reduced && galloping(game)) navigator.vibrate?.(12);
+		}
 		syncControls(braking, pushing);
 		announceAhead();
 		paint();
@@ -334,6 +344,8 @@
 		road: 'La route d’étoiles',
 		flight: 'À vous de voler : ↑ pour monter',
 		leave: 'Retour sur la route',
+		gallop: 'Au galop ! Appuyer sur → quand il touche le sol',
+		unison: 'À l’unisson !',
 		mount: 'L’ours s’est réveillé. En route, sur son dos !',
 		snore: 'Un œil énorme s’ouvre, puis se referme…',
 		swim: 'L’ours nage',
@@ -507,6 +519,7 @@
 			event.preventDefault();
 			if (!tapMode) {
 				if (control === 'brake' && !event.repeat) pressBrake();
+				if (control === 'push' && !event.repeat) beat(game);
 				held[control] = true;
 			}
 			else if (!event.repeat) flip(control);
@@ -524,6 +537,7 @@
 	function press(event: PointerEvent & { currentTarget: HTMLButtonElement }, control: Control) {
 		if (tapMode || !running()) return;
 		if (control === 'brake') pressBrake();
+		if (control === 'push') beat(game);
 		held[control] = true;
 		try {
 			event.currentTarget.setPointerCapture(event.pointerId);

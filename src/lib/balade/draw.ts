@@ -21,6 +21,7 @@ import {
 	crossings,
 	defaults,
 	depthAt,
+	galloping,
 	groundY,
 	groveSpot,
 	inLake,
@@ -167,11 +168,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		lean = 0,
 		/** Sens du cycliste, de 1 (vers l'avant) à -1 après un demi-tour. */
 		facing = 1,
-		/** Ours : foulée (en radians) et part de galop, accumulées image par image. */
-		stride = 0,
-		gallop = 0,
-		strideSpin = 0,
-		strideTime = 0,
+		/** Élan de l'ours, lissé pour la caméra. */
+		drive = 0,
 		/** Épaule et tête du cycliste, posées par le dessin du corps : les bras du hourra s'y calent. */
 		shoulder: Point = [0, 0],
 		face: Point = [0, 0],
@@ -543,18 +541,21 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const fur = '#7a5640',
 			dark = '#5d4030',
 			swims = game.lake && game.phase === 'ride';
-		const pace = withRider ? stride : 0;
+		const pace = withRider && !(reduced && swims) ? game.stride : 0;
+		const gallop = withRider ? game.gallop : 0;
 		const reach = withRider && (game.v > 5 || swims) ? 15 + gallop * 13 : 0;
-		const far = 0.5 + gallop * 0.35;
-		const bob = reach ? (Math.sin(pace * 2) - 1) * (1 + gallop * 1.6) : Math.sin(t * 2) * 0.8 - 0.8;
-		const rock = reach ? Math.sin(pace) * gallop * 0.04 : 0;
-		const step = (n: number) => pace + n * Math.PI;
+		// Au galop, le corps bondit : il retombe net à chaque tour de foulée, l'instant où il faut appuyer.
+		const leap = Math.abs(Math.sin(pace / 2)) * gallop * (13 + game.drive * 9);
+		const walk = (Math.sin(pace * 2) - 1) * (1 - gallop);
+		const bob = reach ? walk - leap : Math.sin(t * 2) * 0.8 - 0.8;
+		const rock = reach ? -Math.sin(pace) * gallop * 0.07 : 0;
+		/** Phase d'une patte : au pas elles alternent, au galop elles poussent ensemble au moment du choc. */
+		const phase = (slow: number, fast: number) => pace + slow * (1 - gallop) + (Math.PI + fast) * gallop;
 		ctx.save();
-		// Le balancement se fait vers le haut : aucune patte ne passe sous la route.
-		ctx.translate(0, bob - Math.abs(rock) * 55);
+		ctx.translate(0, bob - Math.abs(rock) * 55 * (gallop > 0 ? 0.4 : 1));
 		ctx.rotate(rock);
-		paw(-40, step(far), reach, dark);
-		paw(40, step(1 + far - gallop * 0.6), reach, dark);
+		paw(-40, phase(Math.PI / 2, -0.85), reach, dark);
+		paw(40, phase(Math.PI * 1.5, 0.2), reach, dark);
 		// Corps : croupe, dos et épaules d'un seul tenant, puis la tête, basse.
 		ctx.fillStyle = fur;
 		ctx.beginPath();
@@ -584,11 +585,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			1.8,
 			'#202030'
 		);
-		paw(-34, step(0), reach, fur);
-		paw(46, step(1 - gallop * 0.6), reach, fur);
+		paw(-34, phase(0, -0.5), reach, fur);
+		paw(46, phase(Math.PI, 0.5), reach, fur);
 		if (withRider) {
 			// Le cycliste, minuscule, assis derrière les épaules.
-			const hip = -97,
+			// Il décolle un peu de la fourrure entre deux chocs.
+			const hip = -97 - leap * 0.3,
 				body = bend(-2, hip);
 			shoulder = body(2, hip - 17);
 			leg(-2, hip, 12, hip + 17, 13, 13);
@@ -597,6 +599,47 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			head(...body(5, hip - 27));
 		}
 		ctx.restore();
+	}
+	/**
+	 * Au sol, sous l'ours : un anneau se resserre jusqu'au choc, puis la poussière éclate, dorée quand
+	 * l'appui tombe juste.
+	 */
+	function strideMarks(still: number) {
+		const turn = (((game.stride / (2 * Math.PI)) % 1) + 1) % 1,
+			x = game.x + 6,
+			y = riderY(game, x) - 1;
+		const ring = (cx: number, cy: number, radius: number, width: number, color: string) => {
+			ctx.beginPath();
+			ctx.ellipse(cx, cy, radius, radius * 0.16, 0, 0, 7);
+			ctx.lineWidth = width;
+			ctx.strokeStyle = color;
+			ctx.stroke();
+		};
+		ctx.globalAlpha = 0.3;
+		ring(x, y, 46, 3, col.road);
+		ctx.globalAlpha = 0.25 + turn * 0.65;
+		ring(x, y, 46 + (1 - turn) * 74, 2 + turn * 2.5, '#fcf7f8');
+		const since = game.t - game.groundAt,
+			grade = game.t - game.beatAt < 0.4 ? game.beatGrade : 0;
+		if (since < 0.35) {
+			const f = since / 0.35,
+				gx = game.groundX + 6,
+				gy = riderY(game, gx) - 1;
+			ctx.globalAlpha = (1 - f) * (grade ? 0.9 : 0.4);
+			ring(gx, gy, 46 + f * (40 + grade * 26), 2 + grade * 1.6, grade ? '#f2b45a' : col.road);
+			const count = still ? 5 + grade * 4 + Math.round(game.drive * 5) : 0;
+			for (let i = 0; i < count; i += 1) {
+				const side = i % 2 ? 1 : -1,
+					d = 20 + i * 7;
+				disc(
+					gx + side * d * (0.5 + f * 0.8),
+					gy - 3 - f * (12 + (i % 3) * 9),
+					(3.5 + grade) * (1 - f),
+					grade ? '#f2b45a' : col.road
+				);
+			}
+		}
+		ctx.globalAlpha = 1;
 	}
 	/** Dans la clairière : endormi on dirait une colline ; réveillé, il attend, couché. */
 	function restingBear(t: number) {
@@ -978,7 +1021,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		col = blend(dusk);
 		const scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560),
 			ahead = w / scale;
-		const cam = game.x - ahead * (0.2 - rush * 0.08 + (1 - facing) * 0.15 * (reduced ? 0 : 1)),
+		const cam = game.x - ahead * (0.2 - rush * 0.08 - drive * 0.03 + (1 - facing) * 0.15 * (reduced ? 0 : 1)),
 			oy = Math.min(h * 0.5 - 265 * scale, h - 92 - 460 * scale);
 		view = { scale, cam, oy };
 		// Vitesse ressentie : la caméra prend de l'avance (sauf en mouvement réduit).
@@ -1273,17 +1316,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const pitch = base ? Math.asin(sink / base) : 0;
 		const pivot = (base / 2) * (sink > 0 ? -1 : 1);
 		facing += ((game.phase === 'ride' && game.v < 0 ? -1 : 1) - facing) * 0.14;
-		// La foulée avance de ce qui vient d'être parcouru : calculée depuis le début du voyage, elle
-		// sauterait à chaque changement d'allure. Son pas suit l'amplitude des pattes, qui ne glissent pas.
-		const moved = game.spin - strideSpin,
-			elapsed = game.t - strideTime;
-		strideSpin = game.spin;
-		strideTime = game.t;
-		if (game.vehicle === 'bear' && elapsed > 0 && elapsed < 0.5) {
-			gallop += (smooth((game.v - 190) / 110) - gallop) * Math.min(1, elapsed * 4);
-			const swims = game.lake && game.phase === 'ride';
-			stride += swims ? (still ? elapsed * 5 : 0) : moved / (19 + gallop * 16);
-		}
+		drive += (game.drive - drive) * 0.06;
+		if (galloping(game)) strideMarks(still);
 		// Cabriole d'autant plus franche que le choc était rapide.
 		const gone = game.stopped ? (game.stoppedFor - game.stopped) / 0.7 : 1;
 		const flip =
@@ -2191,7 +2225,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		reset() {
 			braked = effort = rush = kiteShow = 0;
 			facing = 1;
-			stride = gallop = strideSpin = strideTime = 0;
+			drive = 0;
 			ambient = -9;
 			rising = [];
 		},
