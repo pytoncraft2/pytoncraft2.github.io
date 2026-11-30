@@ -167,6 +167,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		lean = 0,
 		/** Sens du cycliste, de 1 (vers l'avant) à -1 après un demi-tour. */
 		facing = 1,
+		/** Ours : foulée (en radians) et part de galop, accumulées image par image. */
+		stride = 0,
+		gallop = 0,
+		strideSpin = 0,
+		strideTime = 0,
 		/** Épaule et tête du cycliste, posées par le dessin du corps : les bras du hourra s'y calent. */
 		shoulder: Point = [0, 0],
 		face: Point = [0, 0],
@@ -268,7 +273,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		// À l'arrivée, les bras quittent le guidon : ils sont dessinés levés (voir `cheer`).
 		const cheering = withRider && game.phase === 'shore';
 		if (kind === 'bear') {
-			drawBear(spin, t, withRider);
+			drawBear(t, withRider);
 		} else if (['start', 'route', 'vtt'].includes(kind)) {
 			const low = kind === 'route' ? 7 : 0,
 				foot = (p: number): Point => [-2 + Math.cos(p) * 4.5, -12 + Math.sin(p) * 4.5];
@@ -534,19 +539,19 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		line([foot, [foot[0] + 8, foot[1]]], 12, color);
 	}
 	/** Ours : au pas les pattes alternent ; lancé, avant et arrière partent ensemble, au galop. */
-	function drawBear(spin: number, t: number, withRider: boolean) {
+	function drawBear(t: number, withRider: boolean) {
 		const fur = '#7a5640',
 			dark = '#5d4030',
 			swims = game.lake && game.phase === 'ride';
-		const gallop = withRider ? smooth((game.v - 170) / 90) : 0;
-		const pace = swims ? t * 5 : spin / (30 + gallop * 14);
-		const reach = withRider && (game.v > 5 || swims) ? 13 + gallop * 11 : 0;
+		const pace = withRider ? stride : 0;
+		const reach = withRider && (game.v > 5 || swims) ? 15 + gallop * 13 : 0;
 		const far = 0.5 + gallop * 0.35;
-		const bob = reach ? Math.sin(pace * 2) * (1.5 + gallop * 3) : Math.sin(t * 2) * 0.8;
-		const rock = reach ? Math.sin(pace) * gallop * 0.06 : 0;
+		const bob = reach ? (Math.sin(pace * 2) - 1) * (1 + gallop * 1.6) : Math.sin(t * 2) * 0.8 - 0.8;
+		const rock = reach ? Math.sin(pace) * gallop * 0.04 : 0;
 		const step = (n: number) => pace + n * Math.PI;
 		ctx.save();
-		ctx.translate(0, bob);
+		// Le balancement se fait vers le haut : aucune patte ne passe sous la route.
+		ctx.translate(0, bob - Math.abs(rock) * 55);
 		ctx.rotate(rock);
 		paw(-40, step(far), reach, dark);
 		paw(40, step(1 + far - gallop * 0.6), reach, dark);
@@ -1272,6 +1277,17 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const pitch = base ? Math.asin(sink / base) : 0;
 		const pivot = (base / 2) * (sink > 0 ? -1 : 1);
 		facing += ((game.phase === 'ride' && game.v < 0 ? -1 : 1) - facing) * 0.14;
+		// La foulée avance de ce qui vient d'être parcouru : calculée depuis le début du voyage, elle
+		// sauterait à chaque changement d'allure. Son pas suit l'amplitude des pattes, qui ne glissent pas.
+		const moved = game.spin - strideSpin,
+			elapsed = game.t - strideTime;
+		strideSpin = game.spin;
+		strideTime = game.t;
+		if (game.vehicle === 'bear' && elapsed > 0 && elapsed < 0.5) {
+			gallop += (smooth((game.v - 190) / 110) - gallop) * Math.min(1, elapsed * 4);
+			const swims = game.lake && game.phase === 'ride';
+			stride += swims ? (still ? elapsed * 5 : 0) : moved / (19 + gallop * 16);
+		}
 		// Cabriole d'autant plus franche que le choc était rapide.
 		const gone = game.stopped ? (game.stoppedFor - game.stopped) / 0.7 : 1;
 		const flip =
@@ -2179,6 +2195,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		reset() {
 			braked = effort = rush = kiteShow = 0;
 			facing = 1;
+			stride = gallop = strideSpin = strideTime = 0;
 			ambient = -9;
 			rising = [];
 		},
