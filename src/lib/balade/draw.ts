@@ -30,6 +30,7 @@ import {
 	shapes,
 	sheltered,
 	smooth,
+	surfing,
 	weatherAt,
 	wetness,
 	type AnimalState,
@@ -1100,7 +1101,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const wanted = game.stopped ? 0.3 : rush * 0.1 + effort * 0.08 - braked * 0.16;
 		// Très léger tassement : la roue avant s'enfonce au freinage, l'arrière à l'accélération. L'autre
 		// reste posée, et l'enfoncement ne dépasse pas l'épaisseur du trait de route (4).
-		const rolling = game.phase === 'ride' && !game.stopped && wet < 0.2;
+		const rolling = game.phase === 'ride' && !game.stopped && wet < 0.2 && !surfing(game);
 		const sink = rolling ? braked * 1.4 - effort * 0.6 : 0;
 		const base = wheelbase[game.vehicle];
 		const pitch = base ? Math.asin(sink / base) : 0;
@@ -1110,6 +1111,13 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const flip =
 			still && game.stopped && game.stopKind !== 'foudre' && game.stoppedFor > 1.5 && gone < 1 ? gone : 0;
 		if (flip) hop += Math.sin(flip * Math.PI) * 44;
+		// Surf : les roues passent sous la surface et la planche flotte dessus. L'enfoncement vient en
+		// entrant dans l'eau et s'efface pendant que le skateboard coule.
+		const afloat =
+			game.surfTo && game.lake
+				? smooth((game.x - LAKE.from - 55) / 80) * (1 - smooth((game.x - game.surfTo) / 140))
+				: 0;
+		hop -= afloat * 8;
 		if (game.kiteOpen && still) hop += 4 + Math.sin(game.t * 6) * 4;
 		if (game.stopped && game.stopKind === 'foudre') col = { ...col, rider: '#85858f', helmet: '#5d5d68' };
 		placed(
@@ -1170,12 +1178,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						ctx.stroke();
 					}
 				}
-				if (game.vehicle === 'hover' && inLake(game.x) && !game.path && still)
+				if (
+					((surfing(game) && afloat > 0.2) || (game.vehicle === 'hover' && inLake(game.x))) &&
+					!game.path &&
+					still
+				)
 					for (let i = 0; i < 7; i += 1) {
 						const f = (game.t * 1.6 + i / 7) % 1;
 						disc(
 							-22 - f * (26 + game.v * 0.16),
-							2 - Math.sin(f * Math.PI) * (10 + (i % 3) * 7 + rush * 12),
+							2 - afloat * 8 - Math.sin(f * Math.PI) * (10 + (i % 3) * 7 + rush * 12),
 							2.4 - f,
 							'#e8fbff'
 						);
@@ -1354,7 +1366,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				ctx.globalAlpha = 1;
 			}
 		// Poussière soulevée par l'effort, au sol et à sec seulement.
-		const grounded = game.phase === 'ride' && !cable && wet < 0.2 && game.vehicle !== 'hover';
+		const grounded =
+			game.phase === 'ride' && !cable && wet < 0.2 && game.vehicle !== 'hover' && !surfing(game);
 		if (running && still && effort > 0.05 && grounded && !game.stopped) {
 			for (let i = 0; i < 4; i += 1) {
 				const f = (game.t * 2.4 + i / 4) % 1;

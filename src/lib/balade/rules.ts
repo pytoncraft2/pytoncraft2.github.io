@@ -19,7 +19,7 @@ export type GameEvent =
 	| { type: 'met' | 'fled'; meet: string }
 	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
 	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
-	| { type: 'skim' | 'dive' | 'zip' | 'mist' }
+	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
 	| { type: 'road' | 'flight' | 'camp' | 'shore' | 'end' };
 
 /** `wind` et `grip` : part de l'allure gardée face au vent, et du freinage sous la pluie. */
@@ -91,6 +91,8 @@ export type Game = {
 	hasJet: boolean;
 	raised: boolean;
 	lake: boolean;
+	/** Abscisse où le skateboard lancé sur le lac commence à couler ; 0 s'il ne surfe pas. */
+	surfTo: number;
 	kiteOpen: boolean;
 	kiteUsed: boolean;
 	charge: number;
@@ -270,18 +272,25 @@ export function pathY(crossing: Crossing | undefined, path: PathIndex, x: number
 	if (crossing && path) return groundY(x) + depthAt(path, x - crossing.x);
 	return bedY(x) - (crossing?.paths[0].zip ? zipLift(x - crossing.x) : 0);
 }
+/** Surf : à partir de la vitesse `from`, chaque unité en plus prolonge la glisse de `stretch`. */
+const SURF = { from: 195, stretch: 3.5, max: 350, sink: 320, drag: 55 };
+export const surfing = (g: Game) => g.surfTo > 0 && g.lake && g.x < g.surfTo;
 /** Hauteur du cycliste : surface du lac en hoverboard, câble seulement si on y est monté. */
 export function riderY(g: Game, x: number) {
 	const c: Crossing | undefined = crossings[g.index];
 	if (g.path) return pathY(c, g.path, x);
 	const y = g.raised ? pathY(c, 0, x) : bedY(x);
-	return g.vehicle === 'hover' && inLake(x) ? Math.min(y, LAKE.level) : y;
+	if (!inLake(x)) return y;
+	if (g.vehicle === 'hover') return Math.min(y, LAKE.level);
+	// Surf du skateboard : à la surface jusqu'à `surfTo`, puis il s'enfonce peu à peu.
+	const afloat = g.surfTo ? 1 - smooth((x - g.surfTo) / SURF.sink) : 0;
+	return y + (Math.min(y, LAKE.level) - y) * afloat;
 }
 /** Immersion, de 0 (à sec) à 1 (au fond). */
 export const wetness = (g: Game) =>
 	g.path || g.vehicle === 'hover' || !inLake(g.x)
 		? 0
-		: Math.max(0, Math.min(1, (bedY(g.x) - LAKE.level) / 70));
+		: Math.max(0, Math.min(1, (riderY(g, g.x) - LAKE.level) / 70));
 export const onCable = (g: Game) => g.raised && g.x - crossings[g.index].x >= ZIP.from;
 const band = (x: number, from: number, to: number, ramp = 300) =>
 	smooth((x - from) / ramp) * smooth((to - x) / ramp);
@@ -325,6 +334,7 @@ export function createGame(hasStars = false): Game {
 		hasJet: false,
 		raised: false,
 		lake: false,
+		surfTo: 0,
 		kiteOpen: false,
 		kiteUsed: false,
 		charge: 0,
@@ -575,6 +585,13 @@ export function step(g: Game, dt: number, braking: boolean, pushing = false, lif
 		target = Math.max(g.v, ZIP.max);
 		gain = ZIP.rise + (sprint ? ZIP.push : 0);
 	} else if (cable) loss = ZIP.brake * (1 - 0.3 * weather.rain);
+	// Sur l'eau, l'élan ne peut que se perdre ; freiner fait couler tout de suite.
+	const surfs = surfing(g);
+	if (surfs && braking) g.surfTo = g.x;
+	else if (surfs) {
+		target = k.slow;
+		loss = SURF.drag;
+	}
 	g.v += Math.max(-loss * dt, Math.min(gain * dt, target - g.v));
 	g.x += g.v * dt;
 	g.spin += g.v * dt;
@@ -606,8 +623,11 @@ export function step(g: Game, dt: number, braking: boolean, pushing = false, lif
 	}
 	if (inLake(g.x) !== g.lake) {
 		g.lake = inLake(g.x);
-		if (g.lake) g.events.push({ type: g.vehicle === 'hover' ? 'skim' : 'dive' });
+		const reach = g.vehicle === 'skate' ? Math.min(SURF.max, (g.v - SURF.from) * SURF.stretch) : 0;
+		g.surfTo = g.lake && reach > 0 ? g.x + reach : 0;
+		if (g.lake) g.events.push({ type: g.vehicle === 'hover' ? 'skim' : g.surfTo ? 'surf' : 'dive' });
 	}
+	if (surfs && !surfing(g) && g.lake) g.events.push({ type: 'dive' });
 	if (!c) return;
 	const at = (local: number) => before < c.x + local && g.x >= c.x + local;
 	if (!g.path)

@@ -264,6 +264,7 @@
 		storm: 'L’orage approche',
 		clear: 'Éclaircie',
 		skim: 'L’hoverboard file sur l’eau',
+		surf: 'Le skateboard surfe sur son élan !',
 		dive: 'Plongée au fond du lac',
 		zip: 'Tyrolienne ! ← pour retenir',
 		mist: 'La brume renvoie vers le haut',
