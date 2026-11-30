@@ -296,15 +296,33 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				2.5,
 				frame
 			);
-			line(
-				[
-					[14, -31],
-					[17, -37],
-					[22, -37]
-				],
-				2.5,
-				frame
-			);
+			if (kind === 'route') {
+				// Guidon de course : potence, puis cintre qui plonge et revient vers le cycliste.
+				line(
+					[
+						[14, -31],
+						[16, -36]
+					],
+					2.5,
+					frame
+				);
+				ctx.beginPath();
+				ctx.moveTo(16, -36);
+				ctx.lineTo(22, -37);
+				ctx.bezierCurveTo(30, -37, 29, -27, 20.5, -27.5);
+				ctx.lineWidth = 2.5;
+				ctx.strokeStyle = frame;
+				ctx.stroke();
+			} else
+				line(
+					[
+						[14, -31],
+						[17, -37],
+						[22, -37]
+					],
+					2.5,
+					frame
+				);
 			line(
 				[
 					[-12, -32],
@@ -319,7 +337,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				shoulder = body(6 + low, -50 + low);
 				line([[-8, -35], body(6 + low, -52 + low)], 3.5, col.rider);
 				if (!cheering)
-					if (!cheering) line([body(6 + low, -50 + low), body(12 + low / 2, -41), [19, -37]], 3.5, col.rider);
+					if (!cheering)
+						line(
+							[
+								body(6 + low, -50 + low),
+								body(12 + low / 2, kind === 'route' ? -38 : -41),
+								kind === 'route' ? [25.5, -34] : [19, -37]
+							],
+							3.5,
+							col.rider
+						);
 				head(...body(10 + low, -60 + low));
 			}
 		} else if (kind === 'mono') {
