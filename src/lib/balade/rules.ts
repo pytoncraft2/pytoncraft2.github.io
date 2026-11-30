@@ -11,8 +11,8 @@ export type Extra = 'kite' | 'jet';
 export type PathIndex = 0 | 1 | 2;
 export type AnimalState = 'asleep' | 'alert' | 'met' | 'fled';
 /** `leap` : saut de l'ours ; `swim` : il a sauté trop court et nage dans la brume. */
-export type Phase = 'ride' | 'flight' | 'stars' | 'leap' | 'swim' | 'camp' | 'shore';
-export type Ending = '' | 'jet' | 'stars' | 'leap' | 'swim';
+export type Phase = 'ride' | 'flight' | 'leap' | 'swim' | 'camp' | 'shore';
+export type Ending = '' | 'jet' | 'leap' | 'swim';
 
 export type GameEvent =
 	| { type: 'place'; place: string; vehicle: VehicleId }
@@ -24,7 +24,7 @@ export type GameEvent =
 	| { type: 'sign' }
 	| { type: 'grove' | 'leave' | 'mount' | 'snore' | 'swim' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
-	| { type: 'road' | 'flight' | 'camp' | 'shore' | 'end' };
+	| { type: 'flight' | 'camp' | 'shore' | 'end' };
 
 /** `wind` et `grip` : part de l'allure gardée face au vent, et du freinage sous la pluie. */
 type Vehicle = {
@@ -68,7 +68,7 @@ export type Game = {
 	t: number;
 	x: number;
 	v: number;
-	/** Altitude et vitesse verticale, en vol ou sur la route d'étoiles. */
+	/** Altitude et vitesse verticale, en l'air. */
 	y: number;
 	vy: number;
 	lifting: boolean;
@@ -94,7 +94,6 @@ export type Game = {
 	reading: number;
 	meets: string[];
 	animal: AnimalState;
-	hasStars: boolean;
 	hasKite: boolean;
 	hasJet: boolean;
 	raised: boolean;
@@ -354,7 +353,7 @@ export function weatherAt(x: number) {
 	};
 }
 export const sheltered = (g: Game) => g.path > 0 && depthAt(g.path, g.x - crossings[g.index].x) > 40;
-export function createGame(hasStars = false, friends = 0): Game {
+export function createGame(friends = 0): Game {
 	return {
 		phase: 'ride',
 		ending: '',
@@ -382,7 +381,6 @@ export function createGame(hasStars = false, friends = 0): Game {
 		reading: 0,
 		meets: [],
 		animal: 'asleep',
-		hasStars,
 		hasKite: false,
 		hasJet: false,
 		raised: false,
@@ -524,11 +522,6 @@ export const shapeOf = (c: Crossing, k: PathIndex): Shape =>
 	c.paths[k].zone ? { ...shapes[k], zone: c.paths[k].zone } : shapes[k];
 /** Le cerf-volant et le jetpack s'ajoutent au véhicule et restent sur le dos. */
 export const owns = (g: Game, extra: Extra) => (extra === 'jet' ? g.hasJet : g.hasKite);
-/** Tracé de la route d'étoiles, de la falaise à l'autre rive. */
-export function arcY(x: number) {
-	const p = Math.max(0, Math.min(1, (x - EDGE) / (LANDING - EDGE)));
-	return groundY(EDGE) + (groundY(LANDING) - groundY(EDGE)) * p - 165 * Math.sin(Math.PI * p);
-}
 /**
  * Passage secret : un arbre devant lequel on passe au début, creux quand on y revient en monocycle.
  * La clairière se trouve à gauche du départ, hors de vue ; on y entre par la droite.
@@ -540,6 +533,8 @@ const SWIM = 52;
 export const SIGN = { x: 3400, near: 75, pause: 2.6, text: 'Un arbre peut cacher une forêt…' };
 /** Place d'un animal dans la clairière, dans l'ordre du carnet. */
 export const groveSpot = (index: number) => GROVE.first - index * GROVE.gap;
+/** Durée du camp avant l'écran de fin : les animaux du voyage ont le temps d'arriver. */
+export const CAMP = 6.5;
 /** Durée du feu d'artifice avant l'écran de fin : tout est éteint quand il s'affiche. */
 export const SHOW = 6,
 	WORD = 5.2;
@@ -748,23 +743,7 @@ function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lif
 	if (g.phase === 'flight') stepFlight(g, dt, braking, pushing, lifting);
 	else if (g.phase === 'leap') stepLeap(g, dt, braking, pushing);
 	else if (g.phase === 'swim') stepSwim(g, dt, braking, pushing);
-	else if (g.phase === 'stars') {
-		const target = braking ? defaults.slow : defaults.cruise * (pushing ? vehicles[g.vehicle].top : 1);
-		g.v += Math.max(-120 * dt, Math.min(120 * dt, target - g.v));
-		// L'arrivée ralentit toute seule.
-		g.v = Math.min(g.v, 70 + Math.sqrt(Math.max(0, 260 * (LANDING - g.x))));
-		g.x = Math.min(LANDING, g.x + g.v * dt);
-		g.spin += g.v * dt;
-		advanceStride(g, dt, braking);
-		g.y = arcY(g.x);
-		if (g.x >= LANDING) {
-			g.ending = 'stars';
-			g.phase = 'shore';
-			g.rest = SHOW;
-			g.v = 0;
-			g.events.push({ type: 'shore' });
-		}
-	} else if (g.phase === 'camp' || g.phase === 'shore') {
+	else if (g.phase === 'camp' || g.phase === 'shore') {
 		g.rest -= dt;
 		if (g.rest <= 0) {
 			g.over = true;
@@ -937,7 +916,7 @@ export function step(
 	}
 	// Freiner tôt annule l'élan ; trop près du bord, il est trop tard pour s'arrêter.
 	if (g.charging && braking && g.x < EDGE - 420) g.charging = false;
-	if (!g.hasJet && !g.hasStars && !g.charging) g.v = Math.min(g.v, safe);
+	if (!g.hasJet && !g.charging) g.v = Math.min(g.v, safe);
 	if (g.x >= EDGE) {
 		g.x = EDGE;
 		g.surge = 0;
@@ -947,16 +926,12 @@ export function step(
 			g.leapV = g.v;
 			g.y = groundY(g.x);
 			g.events.push({ type: 'leap' });
-		} else if (g.charging && !g.hasStars) {
+		} else if (g.charging) {
 			g.phase = 'swim';
 			g.y = groundY(g.x);
 			g.vy = -170;
 			g.v = Math.min(g.v, 420);
 			g.events.push({ type: 'short' });
-		} else if (g.hasStars) {
-			g.phase = 'stars';
-			g.y = groundY(g.x);
-			g.events.push({ type: 'road' });
 		} else if (g.hasJet) {
 			g.phase = 'flight';
 			g.previous = g.vehicle;
@@ -968,7 +943,7 @@ export function step(
 		} else {
 			g.v = 0;
 			g.phase = 'camp';
-			g.rest = 5.5;
+			g.rest = CAMP;
 			g.events.push({ type: 'camp' });
 		}
 		return;

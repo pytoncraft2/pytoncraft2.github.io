@@ -113,7 +113,7 @@ export function passAnimal(walk: Walk, slow: boolean): Walk {
 	if (walk.path === null) return walk;
 	const { meet } = crossings[walk.index].paths[walk.path];
 	const index = walk.index + 1;
-	const met = slow ? `Rencontre : ${meet}. Une étoile s’allume. ` : `${meet} : parti, trop vite. `;
+	const met = slow ? `Rencontre : ${meet}. ` : `${meet} : parti, trop vite. `;
 	return {
 		...walk,
 		index,
@@ -125,9 +125,9 @@ export function passAnimal(walk: Walk, slow: boolean): Walk {
 
 export const atCliff = (walk: Walk) => walk.index >= crossings.length;
 
-/** Fin du voyage : la route d'étoiles passe avant le jetpack ; sans rien, on campe. */
-export function walkEnding(walk: Walk, stars: number, total: number): Ending {
-	return stars >= total ? 'stars' : walk.hasJet ? 'jet' : '';
+/** Fin du voyage : l'envol en jetpack, sinon le camp. */
+export function walkEnding(walk: Walk): Ending {
+	return walk.hasJet ? 'jet' : '';
 }
 
 /** Endroit du paysage à montrer derrière l'étape. */
@@ -140,9 +140,9 @@ export function walkX(walk: Walk) {
 /** Le secret du monocycle : revenir sur ses pas jusqu'à l'arbre du début. */
 export const canTurnBack = (walk: Walk) => walk.index === 0 && walk.vehicle === 'mono' && walk.path !== null;
 
-export function turnBack(walk: Walk, meets: ReadonlySet<string>, total: number): Walk {
+export function turnBack(walk: Walk, meets: ReadonlySet<string>): Walk {
 	const company = meets.size
-		? `${[...meets].join(', ')} : ${meets.size} sur ${total} y dorment autour d’un feu.`
+		? `Autour d’un feu : ${[...meets].join(', ')}.`
 		: 'Un feu y brûle, entouré de places vides : personne n’est encore venu.';
 	return {
 		...walk,

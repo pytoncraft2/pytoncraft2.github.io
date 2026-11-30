@@ -77,7 +77,7 @@ L’horizon garde la même hauteur entre Accueil, Projets et Profil. La frise r�
 
 ## La balade
 
-Un petit jeu secondaire, sur sa propre page (`/balade`), accessible par un lien discret du pied de page. Il reprend le cycliste et le paysage de l’accueil : un voyage du matin à la nuit, avec des lieux à découvrir et une constellation à compléter.
+Un petit jeu secondaire, sur sa propre page (`/balade`), accessible par un lien discret du pied de page. Il reprend le cycliste et le paysage de l’accueil : un voyage du matin à la nuit, avec des lieux à découvrir et des animaux à rencontrer, qui rejoignent le feu du camp puis une clairière.
 
 - **Exception limitée à cette page** : boucle JavaScript continue, animations de plus de 5 secondes, en-tête, dock et pied de page masqués. Un lien « Quitter » et un bouton « Pause » restent toujours accessibles (Échap, souris ou tabulation quand ils sont effacés), et la boucle s’arrête en pause, à la fin et quand l’onglet est masqué. Les règles de « Scène d’accueil » ne changent pas.
 - **Aucun échec, aucun chrono** : une erreur fait perdre un peu de temps, jamais la partie. Ne rien faire mène aussi à une fin.

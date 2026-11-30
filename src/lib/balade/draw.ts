@@ -5,6 +5,7 @@
  */
 import {
 	CHARGE,
+	CAMP,
 	CLIFF,
 	EDGE,
 	FAR,
@@ -17,7 +18,6 @@ import {
 	SIGN,
 	WORD,
 	ZIP,
-	arcY,
 	bedY,
 	createGame,
 	crossings,
@@ -109,35 +109,7 @@ const blend = (t: number): Palette => ({
 	tree: mix(day.tree, night.tree, t)
 });
 const sparks = ['#f2b45a', '#ff8a9a', '#8fe3ff', '#9be3b4', '#fcf7f8'];
-const starNames = crossings.flatMap((c) => c.paths.map((p) => p.meet));
-// 0-3 roue arrière, 4-7 roue avant, 8 pédalier, 9 selle, 10 direction, 11 guidon ; 12 et 13, moyeux sans étoile.
-const bike: readonly Point[] = [
-	[-82, 20],
-	[-56, -6],
-	[-30, 20],
-	[-56, 46],
-	[30, 20],
-	[56, -6],
-	[82, 20],
-	[56, 46],
-	[-4, 24],
-	[-22, -32],
-	[38, -32],
-	[54, -44],
-	[-56, 20],
-	[56, 20]
-];
-const bikeLines: readonly Point[] = [
-	[12, 8],
-	[12, 9],
-	[9, 8],
-	[9, 10],
-	[8, 10],
-	[10, 13],
-	[10, 11]
-];
-const starOrder = [1, 9, 6, 4, 2, 10, 8, 0, 5, 7, 11, 3];
-const starOf = (name: string) => starOrder[starNames.indexOf(name)];
+const animalNames = crossings.flatMap((c) => c.paths.map((p) => p.meet));
 
 /** Rafale : un trait effilé qui file le long d'une courbe, parfois terminé par une boucle. */
 type Gust = {
@@ -196,7 +168,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	/** Rafales en cours, nées au hasard là où souffle le vent. */
 	let gusts: Gust[] = [];
 	let gustAt = 0;
-	let rising: { star: number; at: number }[] = [];
 
 	let col: Palette = day;
 	const line = (points: readonly Point[], width: number, color: string) => {
@@ -786,7 +757,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.fillText('Z', 128, up - 56 - Math.sin(t) * 6);
 		}
 	}
-	function animal(name: string, state: AnimalState, t: number) {
+	function animal(name: string, state: AnimalState, t: number, marked = true) {
 		const tones: Record<string, string> = {
 			Héron: '#9fb3c4',
 			Hérisson: '#7a6350',
@@ -804,7 +775,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			for (let i = 0; i < 9; i += 1)
 				disc(-40 + i * 10, -22 - ((i * 13) % 34), 2.6, state === 'fled' ? '#6b6250' : '#ffe27a');
 		} else if (name === 'Chauve-souris') {
-			const y = state === 'asleep' || state === 'met' ? -48 : -40;
+			const y = state === 'asleep' || (state === 'met' && marked) ? -48 : -40;
 			poly(
 				y === -48
 					? [
@@ -879,12 +850,13 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			}
 			disc(hx + 3, hy - 1, 1.3, '#202030');
 		}
+		if (!marked) return;
 		ctx.font = '700 18px system-ui';
 		ctx.textAlign = 'center';
 		ctx.lineWidth = 3;
 		ctx.strokeStyle = '#202030';
 		ctx.fillStyle = '#ffffff';
-		const mark = { asleep: 'z z z', alert: '!', met: '★', fled: '' }[state];
+		const mark = { asleep: 'z z z', alert: '!', met: '♥', fled: '' }[state];
 		ctx.strokeText(mark, 4, -46);
 		ctx.fillText(mark, 4, -46);
 	}
@@ -1088,7 +1060,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		points.push([w + 20, h]);
 		poly(points, color);
 	}
-	function paint(now: number) {
+	function paint() {
 		const w = canvas.clientWidth,
 			h = canvas.clientHeight,
 			dpr = Math.min(devicePixelRatio || 1, 2);
@@ -1101,17 +1073,15 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		// Dans la clairière, il fait toujours nuit.
 		const dusk = game.grove
 			? 1
-			: smooth((game.x / CLIFF - 0.42) / 0.48) *
-				(1 -
-					0.3 *
-						smooth(
-							(game.x - CLIFF - (game.phase === 'stars' || game.ending === 'stars' ? 1500 : 300)) /
-								(game.phase === 'stars' || game.ending === 'stars' ? 1300 : 2300)
-						));
+			: smooth((game.x / CLIFF - 0.42) / 0.48) * (1 - 0.3 * smooth((game.x - CLIFF - 300) / 2300));
 		col = blend(dusk);
 		const scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560),
 			ahead = w / scale;
-		const cam = game.x - ahead * (0.2 - rush * 0.08 - drive * 0.03 + (1 - facing) * 0.15 * (reduced ? 0 : 1)),
+		// Au camp, la caméra recule pour montrer le feu et ses invités.
+		const camped = game.phase !== 'camp' ? 0 : reduced ? 1 : smooth((CAMP - game.rest) / 2.2);
+		const cam =
+				game.x -
+				ahead * (0.2 + camped * 0.35 - rush * 0.08 - drive * 0.03 + (1 - facing) * 0.15 * (reduced ? 0 : 1)),
 			framing = Math.min(h * 0.5 - 265 * scale, h - 92 - 460 * scale),
 			// En l'air, la caméra monte juste assez pour garder la tête à l'écran.
 			tall = game.vehicle === 'bear' ? 150 : 85,
@@ -1145,7 +1115,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				disc(((i * 0.618034) % 1) * w, ((i * i * 0.414214) % 1) * horizon * 0.6, 1, '#ffffff');
 			ctx.globalAlpha = 1;
 		}
-		if (game.phase !== 'shore') constellation(w, horizon, dusk, still, now);
 		// Nuages : plus bas et plus sombres quand l'orage se charge au-dessus du cerf-volant.
 		const charge = Math.max(0, Math.min(1, (game.charge - CHARGE.wait) / CHARGE.strike));
 		if (weather.rain > 0.02) {
@@ -1270,6 +1239,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						'#d0475a'
 					);
 				});
+			if (game.phase === 'camp') campers(still);
 			// L'autre rive : un phare allumé, visible depuis la falaise quand l'écran le permet.
 			placed(FAR + 420, groundY(FAR + 420), () => {
 				poly(
@@ -1364,16 +1334,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		);
 		const airborne = airborneOrShore();
 		if (right > LEAP.rock - 120 && left < LEAP.rock + 120) rock(still);
-		starRoad(left, right, still, now);
 		const wet = wetness(game),
 			cable = onCable(game),
 			y = airborne ? game.y : riderY(game, game.x),
-			slope =
-				game.phase === 'stars'
-					? Math.atan((arcY(game.x + 14) - arcY(game.x - 14)) / 28)
-					: airborne || cable
-						? 0
-						: Math.atan((riderY(game, game.x + 14) - riderY(game, game.x - 14)) / 28);
+			slope = airborne || cable ? 0 : Math.atan((riderY(game, game.x + 14) - riderY(game, game.x - 14)) / 28);
 		lakeBed(left, right, still);
 		const tilt = game.vehicle === 'hover' ? slope * 0.35 : game.vehicle === 'jet' ? 0 : slope;
 		const since = game.t - game.changed,
@@ -1698,96 +1662,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.fillRect(0, 0, w, h);
 			ctx.globalAlpha = 1;
 		}
-		risingStars(w, horizon, scale, cam, oy, now, still);
-	}
-	const starSize = (w: number, horizon: number) => Math.min(w / 400, horizon / 300, 1.9);
-	/** Place d'une étoile à l'écran. */
-	function starAt(i: number, w: number, horizon: number): Point {
-		const size = starSize(w, horizon);
-		return [w * 0.5 + bike[i][0] * size, horizon * 0.24 + bike[i][1] * size * 0.9];
-	}
-	/** Étoiles gagnées, visibles le soir ; au camp, les manquantes apparaissent en creux. */
-	function constellation(w: number, horizon: number, dusk: number, still: number, now: number) {
-		const camp = game.phase === 'camp',
-			alpha = camp ? 1 : smooth((dusk - 0.35) / 0.4),
-			owned = new Set([...meets].map(starOf)),
-			lit = (i: number): boolean =>
-				i === 12 ? [0, 1, 2, 3].every(lit) : i === 13 ? [4, 5, 6, 7].every(lit) : owned.has(i);
-		const waiting = (i: number) => still && rising.some((s) => s.star === i && now - s.at < 1800);
-		if (alpha > 0.01) {
-			ctx.globalAlpha = alpha * (meets.size === 12 ? 0.7 : 0.4);
-			for (const [a, b] of bikeLines)
-				if (lit(a) && lit(b) && !waiting(a) && !waiting(b))
-					line([starAt(a, w, horizon), starAt(b, w, horizon)], 1.5, '#ffe7a8');
-			// Quart de roue entre deux étoiles voisines.
-			[
-				[0, 12],
-				[4, 13]
-			].forEach(([first, hub]) =>
-				[0, 1, 2, 3].forEach((q) => {
-					const a = first + q,
-						b = first + ((q + 1) % 4);
-					if (!lit(a) || !lit(b) || waiting(a) || waiting(b)) return;
-					const [cx, cy] = starAt(hub, w, horizon);
-					ctx.beginPath();
-					ctx.ellipse(
-						cx,
-						cy,
-						26 * starSize(w, horizon),
-						26 * 0.9 * starSize(w, horizon),
-						0,
-						Math.PI + (q * Math.PI) / 2,
-						Math.PI + ((q + 1) * Math.PI) / 2
-					);
-					ctx.lineWidth = 1.5;
-					ctx.strokeStyle = '#ffe7a8';
-					ctx.stroke();
-				})
-			);
-			for (let i = 0; i < 12; i += 1) {
-				const [x, y] = starAt(i, w, horizon);
-				if (lit(i) && !waiting(i)) {
-					ctx.globalAlpha = alpha * 0.25;
-					disc(x, y, 9, '#ffe27a');
-					ctx.globalAlpha = alpha;
-					disc(x, y, 3.6 + (still ? Math.sin(now / 700 + i) * 0.5 : 0), '#fff3c4');
-				} else if (camp) {
-					ctx.globalAlpha = 0.6;
-					ctx.beginPath();
-					ctx.arc(x, y, 3.6, 0, 7);
-					ctx.lineWidth = 1.3;
-					ctx.strokeStyle = '#aacccc';
-					ctx.stroke();
-				}
-			}
-			ctx.globalAlpha = 1;
-		}
-	}
-	/** Lueur qui monte de la rencontre vers sa place dans le ciel, de jour comme de nuit. */
-	function risingStars(
-		w: number,
-		horizon: number,
-		scale: number,
-		cam: number,
-		oy: number,
-		now: number,
-		still: number
-	) {
-		rising = rising.filter((s) => now - s.at < 1800);
-		if (!still) return;
-		for (const s of rising) {
-			const f = smooth((now - s.at) / 1800),
-				[x, y] = starAt(s.star, w, horizon);
-			const sx = (game.x + 40 - cam) * scale,
-				sy = oy + (riderY(game, game.x) - 60) * scale;
-			const px = sx + (x - sx) * f,
-				py = sy + (y - sy) * f - Math.sin(f * Math.PI) * 40;
-			ctx.globalAlpha = 0.35;
-			disc(px, py, 13, '#f2b45a');
-			ctx.globalAlpha = 1;
-			disc(px, py, 5, '#ffe27a');
-			disc(px, py, 2.5, '#fffbe8');
-		}
 	}
 	/** Points d'un mot, lus sur un canvas hors écran ; largeur ramenée à 1, centrée sur 0. */
 	let wordPoints: Point[] | null = null;
@@ -1887,24 +1761,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				word('Félicitations !'),
 				wide / 340
 			);
-	}
-	/** La route descend du ciel et prolonge le chemin au-dessus du vide. */
-	function starRoad(left: number, right: number, still: number, now: number) {
-		const reveal = game.phase === 'ride' ? smooth((game.x - EDGE + 1100) / 1000) : 1;
-		if (!game.hasStars || reveal < 0.01 || right < EDGE) return;
-		const drop = (1 - reveal) * 160 * still,
-			points: Point[] = [];
-		for (let x = EDGE; x <= LANDING; x += 20) points.push([x, arcY(x) - drop]);
-		ctx.globalAlpha = reveal * 0.3;
-		line(points, 16, '#ffe27a');
-		ctx.globalAlpha = reveal * 0.8;
-		line(points, 2.5, '#ffe7a8');
-		points.forEach(([x, y], i) => {
-			if (i % 2 || x < left || x > right) return;
-			ctx.globalAlpha = reveal * (0.65 + (still ? Math.sin(now / 500 + i * 1.7) * 0.25 : 0.25));
-			disc(x, y + ((i * 7) % 13) - 4, 2 + (i % 3) * 0.8, '#fff3c4');
-		});
-		ctx.globalAlpha = 1;
 	}
 	/** Vent : fait naître les rafales et dessine celles qui vivent encore. */
 	function blow(wind: number, ahead: number, visible: boolean) {
@@ -2231,6 +2087,17 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			});
 		});
 	}
+	/** Au camp, les animaux rencontrés pendant ce voyage rejoignent le feu l'un après l'autre. */
+	function campers(still: number) {
+		[...new Set(game.meets)].forEach((name, i) => {
+			const f = still ? smooth((CAMP - game.rest - 0.8 - i * 0.8) / 1.3) : 1;
+			if (f <= 0) return;
+			const x = CLIFF - 365 - i * 56 - (1 - f) * 150;
+			ctx.globalAlpha = Math.min(1, f * 2);
+			placed(x, groundY(x) - 2, () => animal(name, 'met', 0, false));
+			ctx.globalAlpha = 1;
+		});
+	}
 	/** Clairière : le bois, le feu, les animaux rencontrés et les places de ceux qui manquent. */
 	function groveBack(left: number, right: number, still: number) {
 		const t = still ? game.t : 0;
@@ -2292,7 +2159,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				'#6b5250'
 			);
 		});
-		starNames.forEach((name, i) => {
+		animalNames.forEach((name, i) => {
 			const x = groveSpot(i);
 			if (x < left - 60 || x > right + 60) return;
 			placed(x, groundY(x) - 2, () => {
@@ -2407,9 +2274,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	}
 
 	return {
-		draw(frame: Frame, now: number) {
+		draw(frame: Frame) {
 			({ game, meets, braking, pushing, running, reduced } = frame);
-			paint(now);
+			paint();
 		},
 		/** Nouveau voyage : rien ne doit rester du précédent. */
 		reset() {
@@ -2419,11 +2286,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			gustAt = 0;
 			drive = 0;
 			ambient = -9;
-			rising = [];
-		},
-		/** Une étoile quitte l'animal et monte dans le ciel. */
-		raise(meet: string, now: number) {
-			rising.push({ star: starOf(meet), at: now });
 		},
 		/** Galerie touchée, en pixels du canvas, ou undefined. */
 		galleryAt(px: number, py: number): PathIndex | undefined {

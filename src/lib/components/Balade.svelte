@@ -74,9 +74,11 @@
 	let walk = $state.raw(startWalk());
 	// Remplacé à chaque ajout, jamais modifié sur place.
 	let notebook = $state.raw<Notebook>(emptyNotebook());
-	const starCount = $derived(notebook.meets.size);
+	const animalCount = $derived(notebook.meets.size);
 	const placeCount = $derived(notebook.places.size);
 	let endTitle = $state('');
+	/** Ceux qui partagent le feu du camp, dit en toutes lettres. */
+	let campfire = $state('');
 	/** Dernier voyage fait « À mon rythme » : « Recommencer » y revient. */
 	let walked = $state(false);
 
@@ -142,10 +144,14 @@
 	}
 
 	function paint() {
-		renderer?.draw(
-			{ game, meets: notebook.meets, braking: active('brake') && game.v > 0 && !reversing, pushing: active('push'), running: running(), reduced },
-			performance.now()
-		);
+		renderer?.draw({
+			game,
+			meets: notebook.meets,
+			braking: active('brake') && game.v > 0 && !reversing,
+			pushing: active('push'),
+			running: running(),
+			reduced
+		});
 	}
 
 	function schedule() {
@@ -254,7 +260,7 @@
 
 	function visitGrove() {
 		rememberGrove();
-		walk = turnBack(walk, notebook.meets, total);
+		walk = turnBack(walk, notebook.meets);
 		showWalk();
 	}
 
@@ -273,16 +279,8 @@
 				break;
 			case 'met': {
 				const isNew = remember('meets', event.meet);
-				game.hasStars = notebook.meets.size === total;
 				game.friends = notebook.meets.size;
-				if (isNew) renderer?.raise(event.meet, performance.now());
-				say(
-					isNew && game.hasStars
-						? 'La constellation est complète !'
-						: isNew
-							? `${event.meet} : une étoile s’allume pour ce soir (${notebook.meets.size} sur ${total})`
-							: `${event.meet} : déjà dans le ciel`
-				);
+				say(isNew ? `${event.meet} : nouvelle rencontre` : `${event.meet} : content de vous revoir`);
 				break;
 			}
 			case 'sign':
@@ -291,8 +289,8 @@
 			case 'grove':
 				rememberGrove();
 				say('Une clairière secrète…');
-				notice = starCount
-					? `Clairière secrète. ${[...notebook.meets].join(', ')} : ${starCount} animaux sur ${total} dorment autour d’un feu.`
+				notice = animalCount
+					? `Clairière secrète. Autour d’un feu : ${[...notebook.meets].join(', ')}.`
 					: 'Clairière secrète. Un feu entouré de places vides : aucun animal rencontré pour l’instant.';
 				break;
 			case 'fled':
@@ -352,7 +350,6 @@
 		dive: 'Plongée au fond du lac',
 		zip: 'Tyrolienne ! ← pour retenir',
 		mist: 'La brume renvoie vers le haut',
-		road: 'La route d’étoiles',
 		flight: 'À vous de voler : ↑ pour monter',
 		leave: 'Retour sur la route',
 		gallop: 'Au galop ! Appuyer sur → quand il touche le sol',
@@ -370,13 +367,14 @@
 
 	const titles: Record<Exclude<Ending, ''>, string> = {
 		jet: 'L’autre rive !',
-		stars: 'La route d’étoiles !',
 		leap: 'Un ours a sauté la falaise !',
 		swim: 'Un ours a traversé la brume !'
 	};
 
 	function finish(ending: Ending) {
 		const found = fresh ? `${fresh} ${fresh > 1 ? 'lieux découverts' : 'lieu découvert'} !` : 'Belle balade !';
+		const company = [...new Set(game.meets)];
+		campfire = !ending && company.length ? `Autour du feu : ${company.join(', ')}.` : '';
 		endTitle = ending ? titles[ending] : found;
 		void show('end');
 	}
@@ -405,7 +403,7 @@
 
 	function begin() {
 		walked = false;
-		game = createGame(notebook.meets.size === total, notebook.meets.size);
+		game = createGame(notebook.meets.size);
 		fresh = 0;
 		nearCrossing = nearAnimal = -1;
 		toast = notice = '';
@@ -435,14 +433,14 @@
 	}
 
 	function openStart() {
-		game = createGame(notebook.meets.size === total, notebook.meets.size);
+		game = createGame(notebook.meets.size);
 		renderer?.reset();
 		void show('start');
 	}
 
 	// --- À mon rythme
 	function showWalk() {
-		game = createGame(notebook.meets.size === total, notebook.meets.size);
+		game = createGame(notebook.meets.size);
 		const { index, path, vehicle, hasKite, hasJet, places, meets } = walk;
 		Object.assign(game, { index, path: path ?? 0, vehicle, hasKite, hasJet, places, taken: places, meets, x: walkX(walk), v: 0 });
 		game.raised = crossings[index]?.paths[path ?? 0].zip === true && path === 0;
@@ -470,7 +468,7 @@
 	}
 
 	function crossVoid(chosen?: Ending) {
-		const ending = chosen ?? walkEnding(walk, notebook.meets.size, total);
+		const ending = chosen ?? walkEnding(walk);
 		game.ending = ending;
 		if (ending) {
 			game.phase = 'shore';
@@ -629,7 +627,7 @@
 		<button class="control" type="button" onclick={pause}>Pause</button>
 	</div>
 
-	<p class="sr">{status}. Étoiles : {starCount} sur {total}.</p>
+	<p class="sr">{status}. Animaux rencontrés : {animalCount}.</p>
 	<p class="sr" role="status">{notice}</p>
 	<p class={['toast', { empty: !toast }]} role="status">{toast}</p>
 
@@ -712,8 +710,9 @@
 			<h2 id="balade-title" class="ds-h2" tabindex="-1" data-focus>{endTitle}</h2>
 			<dl class="score">
 				<div><dt>Lieux</dt><dd>{placeCount}/{total}</dd></div>
-				<div><dt>Étoiles</dt><dd>{starCount}/{total}</dd></div>
+				<div><dt>Animaux</dt><dd>{animalCount}</dd></div>
 			</dl>
+			{#if campfire}<p class={{ sr: !walked }}>{campfire}</p>{/if}
 			<button class="action primary wide" type="button" onclick={walked ? beginWalk : begin}>Recommencer</button>
 			{@render links()}
 		{:else if screen === 'walk'}
@@ -724,7 +723,7 @@
 			<div class="actions column">
 				{#if atCliff(walk)}
 					<button class="action primary" type="button" onclick={() => crossVoid()}>
-						{starCount >= total ? 'Suivre la route d’étoiles' : walk.hasJet ? 'S’envoler en jetpack' : 'Camper face à l’autre rive'}
+						{walk.hasJet ? 'S’envoler en jetpack' : 'Camper face à l’autre rive'}
 					</button>
 					{#if bearAtCliff(walk)}
 						<button class="action" type="button" onclick={() => crossVoid('leap')}>Sauter la falaise à dos d’ours</button>
@@ -752,7 +751,7 @@
 			</div>
 		{:else if screen === 'book'}
 			<h2 id="balade-title" class="ds-h2" tabindex="-1" data-focus>Carnet de voyage</h2>
-			<p>Lieux {placeCount}/{total}, étoiles {starCount}/{total}.{notebook.stored ? '' : ' Ce navigateur ne garde pas le carnet.'}</p>
+			<p>Lieux {placeCount}/{total}, animaux rencontrés : {animalCount}.{notebook.stored ? '' : ' Ce navigateur ne garde pas le carnet.'}</p>
 			<ul class="stamps">
 				{#each allPaths as path, index (path.place)}
 					{@const known = notebook.places.has(path.place)}
@@ -761,7 +760,7 @@
 						<span class="stamp-name">{known ? path.place : 'Lieu inconnu'}</span>
 						<span class="stamp-detail">
 							{#if met}
-								<span aria-hidden="true">★</span> {path.meet}
+								{path.meet}
 							{:else}
 								{pathNames[index % 3]}, croisement {Math.floor(index / 3) + 1}
 							{/if}
@@ -781,7 +780,7 @@
 			</div>
 		{:else if screen === 'erase'}
 			<h2 id="balade-title" class="ds-h3">Effacer le carnet ?</h2>
-			<p>Les lieux et les étoiles seront perdus. Cette action est définitive.</p>
+			<p>Les lieux et les rencontres seront perdus. Cette action est définitive.</p>
 			<div class="actions">
 				<button class="action primary" type="button" data-focus onclick={openBook}>Garder</button>
 				<button class="action" type="button" onclick={erase}>Effacer</button>
