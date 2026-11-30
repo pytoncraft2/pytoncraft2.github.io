@@ -1770,8 +1770,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		line(
 			[
 				[handX, handY],
-				[(handX + x) / 2 - 6, (handY + y) / 2 + 16],
-				[x, y + 20]
+				[(handX + x) / 2 - 6, (handY + y + sway) / 2 + 16],
+				[x, y + 20 + sway]
 			],
 			1.5,
 			col.road
