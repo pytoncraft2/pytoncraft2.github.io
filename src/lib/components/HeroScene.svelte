@@ -239,7 +239,7 @@
 											<g class="slide">
 												<line x2="12.37" y2="0" />
 												<g transform="translate(12.37 0)">
-													<line class="foot" x2="5.2" y2="0" stroke-width="3" transform="rotate(-92.77)" />
+													<line class="foot" x2="5.2" y2="0" transform="rotate(-92.77)" />
 												</g>
 											</g>
 										</g>
@@ -297,7 +297,7 @@
 											<g class="slide">
 												<line x2="12.37" y2="0" />
 												<g transform="translate(12.37 0)">
-													<line class="foot" x2="5.2" y2="0" stroke-width="3" transform="rotate(-122.0)" />
+													<line class="foot" x2="5.2" y2="0" transform="rotate(-122.0)" />
 												</g>
 											</g>
 										</g>
@@ -433,11 +433,11 @@
 		}
 
 		.leg {
-			--a: calc(14.87 + 3.65 * var(--down));
-			--b: calc(12.37 + 3.65 * var(--down));
-			/* Cheville depuis la hanche : au-dessus de la pédale, ou près du sol. */
+			--a: calc(14.87 + 3.7 * var(--down));
+			--b: calc(12.37 + 3.7 * var(--down));
+			/* Cheville depuis la hanche : au-dessus de la pédale, ou près du sol, que touche la pointe du pied. */
 			--dx: calc((3 + 4.5 * cos(var(--angle))) * (1 - var(--down)) + 3.85 * var(--down));
-			--dy: calc((20.5 + 4.5 * sin(var(--angle))) * (1 - var(--down)) + 34.03 * var(--down));
+			--dy: calc((20.5 + 4.5 * sin(var(--angle))) * (1 - var(--down)) + 34.14 * var(--down));
 			--reach: hypot(var(--dx), var(--dy));
 			--thigh: calc(
 				atan2(var(--dy), var(--dx)) -
@@ -458,12 +458,12 @@
 		}
 
 		.slide {
-			transform: translateX(calc(3.65px * var(--down)));
+			transform: translateX(calc(3.7px * var(--down)));
 		}
 
 		/* Pied légèrement incliné sur la pédale, presque à plat au sol à l'arrêt. */
 		.foot {
-			transform: rotate(calc(18deg + -10deg * var(--down) - var(--thigh) - var(--knee)));
+			transform: rotate(calc(18deg + -14deg * var(--down) - var(--thigh) - var(--knee)));
 		}
 	}
 
