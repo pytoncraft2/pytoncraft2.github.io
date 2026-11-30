@@ -67,7 +67,8 @@
 	<ProjectStack {stack} />
 	<ProjectTags {tags} />
 	<p class="description">{description}</p>
-	<a class="link" {href} onclick={arm}>{linkLabel}</a>
+	<!-- Nom complet : hors de la carte (liste des liens), « Voir le projet » seul serait ambigu. -->
+	<a class="link" {href} aria-label={`${linkLabel.replace(/\s*→$/, '')} ${title}`} onclick={arm}>{linkLabel}</a>
 </article>
 
 <style>
