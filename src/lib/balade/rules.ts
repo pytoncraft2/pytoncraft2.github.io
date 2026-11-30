@@ -771,7 +771,7 @@ function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lif
  * Demi-tour : propre au monocycle, quand il veut. Seule limite, `floor` : l'endroit où il a été
  * pris, puis l'entrée ou la sortie de la dernière galerie, car un chemin choisi l'est pour de bon.
  */
-const REVERSE = { speed: -110, comeback: 60 };
+const REVERSE = { glade: 110, comeback: 60 };
 export const reversible = (g: Game) =>
 	g.vehicle === 'mono' && g.floor !== 0 && g.phase === 'ride' && !g.stopped;
 export function step(
@@ -836,7 +836,13 @@ export function step(
 	} else if (pulled) gain = 220;
 	if (g.vehicle === 'bear' && g.lake) target *= 0.75;
 	if (braking) target = k.slow;
-	if (backward) target = g.x > g.floor ? REVERSE.speed : 0;
+	if (backward) {
+		// Au retour, même allure qu'à l'aller : pente et vent jouent dans l'autre sens. Dans la clairière,
+		// il ralentit de lui-même, juste assez pour ne réveiller personne.
+		const pace = k.cruise * (1 - 0.4 * wet) * (1 - k.relief * slope);
+		const air = 1 + Math.max(0, -wind) * 0.2 - Math.max(0, wind) * (1 - v.wind) * 0.5;
+		target = g.x <= g.floor ? 0 : g.grove ? -REVERSE.glade : -pace * air;
+	}
 	target = Math.min(target, 640);
 	// Roue libre : sans freiner, l'élan ne se perd que lentement.
 	let loss = backward
