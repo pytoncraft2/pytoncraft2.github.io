@@ -1,0 +1,677 @@
+/**
+ * Règles de « La balade » : aucun accès au DOM ni au dessin, pour pouvoir les simuler hors du
+ * navigateur. L'état est un objet simple, modifié par `step` ; `events` liste ce qui vient de
+ * se passer, à lire puis vider par l'appelant.
+ */
+
+export type VehicleId = 'start' | 'mono' | 'hover' | 'skate' | 'vtt' | 'route' | 'scoot' | 'jet';
+export type Hazard = 'tronc' | 'verre';
+export type Extra = 'kite' | 'jet';
+/** 0 : surface, 1 : galerie courte, 2 : galerie profonde. */
+export type PathIndex = 0 | 1 | 2;
+export type AnimalState = 'asleep' | 'alert' | 'met' | 'fled';
+export type Phase = 'ride' | 'flight' | 'stars' | 'camp' | 'shore';
+export type Ending = '' | 'jet' | 'stars';
+
+export type GameEvent =
+	| { type: 'place'; place: string; vehicle: VehicleId }
+	| { type: 'stylish' | 'careful' | 'mishap'; hazard: Hazard }
+	| { type: 'met' | 'fled'; meet: string }
+	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
+	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
+	| { type: 'skim' | 'dive' | 'zip' | 'mist' }
+	| { type: 'road' | 'flight' | 'camp' | 'shore' | 'end' };
+
+/** `wind` et `grip` : part de l'allure gardée face au vent, et du freinage sous la pluie. */
+type Vehicle = {
+	name: string;
+	wind: number;
+	grip: number;
+	top: number;
+	push: number;
+	brake: number;
+	good: readonly Hazard[];
+	bad: readonly Hazard[];
+};
+
+type Shape = {
+	from: number;
+	to: number;
+	ramp: number;
+	depth: number;
+	object: number;
+	extra: number;
+	zone: number;
+	hazard: number;
+};
+
+export type PathData = {
+	vehicle: VehicleId;
+	place: string;
+	meet: string;
+	hazard?: Hazard;
+	extra?: Extra;
+	zone?: number;
+	zip?: boolean;
+};
+
+export type Crossing = { x: number; paths: readonly [PathData, PathData, PathData] };
+
+export type Game = {
+	phase: Phase;
+	ending: Ending;
+	/** Temps écoulé, en secondes. */
+	t: number;
+	x: number;
+	v: number;
+	/** Altitude et vitesse verticale, en vol ou sur la route d'étoiles. */
+	y: number;
+	vy: number;
+	lifting: boolean;
+	misted: boolean;
+	/** Temps restant avant l'écran de fin. */
+	rest: number;
+	index: number;
+	path: PathIndex;
+	/** Galerie réservée, ou 0. */
+	pick: PathIndex;
+	vehicle: VehicleId;
+	previous: VehicleId;
+	changed: number;
+	jumped: number;
+	boost: number;
+	stopped: number;
+	stoppedFor: number;
+	stopKind: Hazard | 'foudre' | '';
+	places: string[];
+	meets: string[];
+	animal: AnimalState;
+	hasStars: boolean;
+	hasKite: boolean;
+	hasJet: boolean;
+	raised: boolean;
+	lake: boolean;
+	kiteOpen: boolean;
+	kiteUsed: boolean;
+	charge: number;
+	told: number;
+	burn: number;
+	surge: number;
+	surgeV: number;
+	/** Dernier éclair provoqué par le cerf-volant. */
+	bolt: number;
+	boltX: number;
+	sky: number;
+	spin: number;
+	events: GameEvent[];
+	over: boolean;
+};
+
+/** Réglages : vitesses et freinages en unités du paysage par seconde. */
+export const defaults = {
+	cruise: 170,
+	slow: 70,
+	pull: 1.6,
+	calm: 85,
+	calmMono: 110,
+	brake: 120,
+	accel: 90,
+	push: 110,
+	coast: 45,
+	relief: 0.5,
+	safe: 95,
+	mishap: 2
+};
+export const vehicles: Record<VehicleId, Vehicle> = {
+	start: {
+		name: 'Vélo',
+		wind: 0.85,
+		grip: 0.8,
+		top: 1.5,
+		push: 1,
+		brake: 1.4,
+		good: [],
+		bad: ['tronc', 'verre']
+	},
+	mono: {
+		name: 'Monocycle',
+		wind: 0.7,
+		grip: 0.8,
+		top: 1.3,
+		push: 1.1,
+		brake: 2.2,
+		good: [],
+		bad: ['tronc', 'verre']
+	},
+	hover: {
+		name: 'Hoverboard',
+		wind: 0.68,
+		grip: 1,
+		top: 1.75,
+		push: 0.8,
+		brake: 0.75,
+		good: ['tronc', 'verre'],
+		bad: []
+	},
+	skate: {
+		name: 'Skateboard',
+		wind: 0.8,
+		grip: 0.6,
+		top: 1.6,
+		push: 0.9,
+		brake: 1,
+		good: ['verre'],
+		bad: ['tronc']
+	},
+	vtt: { name: 'VTT', wind: 0.8, grip: 0.9, top: 1.45, push: 1.3, brake: 2, good: ['tronc'], bad: ['verre'] },
+	route: {
+		name: 'Vélo de route',
+		wind: 0.9,
+		grip: 0.7,
+		top: 1.9,
+		push: 1,
+		brake: 1,
+		good: [],
+		bad: ['tronc', 'verre']
+	},
+	scoot: {
+		name: 'Trottinette',
+		wind: 0.8,
+		grip: 0.75,
+		top: 1.55,
+		push: 1.2,
+		brake: 1.3,
+		good: [],
+		bad: ['tronc', 'verre']
+	},
+	jet: {
+		name: 'Jetpack',
+		wind: 0.85,
+		grip: 1,
+		top: 1.8,
+		push: 1.5,
+		brake: 1.2,
+		good: ['tronc', 'verre'],
+		bad: []
+	}
+};
+export const LENGTH = 1942;
+// Chemins d'un croisement : 0 principal, 1 court, 2 profond (abscisses locales).
+export const shapes: readonly [Shape, Shape, Shape] = [
+	{ from: 0, to: LENGTH, ramp: 1, depth: 0, object: 760, extra: 0, zone: 1150, hazard: 0 },
+	{ from: 442, to: 1502, ramp: 400, depth: 85, object: 592, extra: 760, zone: 950, hazard: 537 },
+	{ from: 0, to: LENGTH, ramp: 560, depth: 170, object: 150, extra: 420, zone: 1000, hazard: 95 }
+];
+export const crossings: readonly Crossing[] = [
+	{
+		x: 760,
+		paths: [
+			{ vehicle: 'mono', place: 'Muret de pierre', meet: 'Renard' },
+			{ vehicle: 'hover', place: 'Rivière souterraine', meet: 'Loutre' },
+			{ vehicle: 'skate', place: 'Grande conduite', meet: 'Lucioles' }
+		]
+	},
+	{
+		x: 760 + LENGTH + 1860,
+		paths: [
+			{ vehicle: 'vtt', place: 'Forêt', meet: 'Cerf' },
+			{ vehicle: 'route', place: 'Village troglodyte', meet: 'Chat', hazard: 'tronc', extra: 'kite' },
+			{ vehicle: 'scoot', place: 'Grotte claire', meet: 'Chauve-souris', hazard: 'verre' }
+		]
+	},
+	// Après le croisement 2 : grande plaine (vent arrière). Après le 3 : plaine d'orage, puis le 4.
+	{
+		x: 10360,
+		paths: [
+			{ vehicle: 'skate', place: 'Port', meet: 'Héron', zone: 1300, zip: true },
+			{ vehicle: 'mono', place: 'Racines géantes', meet: 'Hérisson', hazard: 'tronc' },
+			{ vehicle: 'hover', place: 'Lac de cristal', meet: 'Salamandre', extra: 'kite' }
+		]
+	},
+	{
+		x: 15500,
+		paths: [
+			{ vehicle: 'vtt', place: 'Crête aux étoiles', meet: 'Chouette' },
+			{ vehicle: 'route', place: 'Vieux tunnel', meet: 'Blaireau' },
+			{ vehicle: 'scoot', place: 'Sous-bois de fougères', meet: 'Taupe', extra: 'jet' }
+		]
+	}
+];
+// Au bout : la falaise, puis l'autre rive.
+export const CLIFF = crossings[3].x + LENGTH + 900,
+	FAR = CLIFF + 2400;
+export const EDGE = CLIFF - 130,
+	LANDING = FAR + 260;
+// Foudre : secondes de cerf-volant ouvert sous l'orage, comptées à partir de `wait`.
+export const CHARGE = { wait: 0.8, crackle: 0.5, daring: 1.4, strike: 2, rest: 6 };
+export const smooth = (t: number) => {
+	t = Math.max(0, Math.min(1, t));
+	return t * t * (3 - 2 * t);
+};
+export const groundY = (x: number) => 265 + 16 * Math.sin(x / 430);
+export const depthAt = (path: PathIndex, local: number) => {
+	const s = shapes[path];
+	return s.depth * smooth((local - s.from) / s.ramp) * smooth((s.to - local) / s.ramp);
+};
+// Lac entre les croisements 1 et 2 : l'hoverboard le survole, les autres roulent au fond.
+export const LAKE = { from: 2860, to: 3860, depth: 150, ramp: 400, level: 276 };
+export const inLake = (x: number) => x > LAKE.from && x < LAKE.to;
+export const bedY = (x: number) =>
+	groundY(x) + LAKE.depth * smooth((x - LAKE.from) / LAKE.ramp) * smooth((LAKE.to - x) / LAKE.ramp);
+// Tyrolienne du Port : ponton de `pier` à `from`, câble de `from` à `to` (abscisses locales).
+export const ZIP = { pier: 800, from: 980, to: 1600, lift: 70, rise: 60, push: 15, brake: 120, max: 330 };
+function zipLift(local: number) {
+	if (local <= ZIP.pier || local >= ZIP.to) return 0;
+	if (local < ZIP.from) return ZIP.lift * smooth((local - ZIP.pier) / (ZIP.from - ZIP.pier));
+	const t = (local - ZIP.from) / (ZIP.to - ZIP.from);
+	return Math.max(0, ZIP.lift * (1 - t) - 14 * Math.sin(Math.PI * t));
+}
+export function pathY(crossing: Crossing | undefined, path: PathIndex, x: number) {
+	if (crossing && path) return groundY(x) + depthAt(path, x - crossing.x);
+	return bedY(x) - (crossing?.paths[0].zip ? zipLift(x - crossing.x) : 0);
+}
+/** Hauteur du cycliste : surface du lac en hoverboard, câble seulement si on y est monté. */
+export function riderY(g: Game, x: number) {
+	const c: Crossing | undefined = crossings[g.index];
+	if (g.path) return pathY(c, g.path, x);
+	const y = g.raised ? pathY(c, 0, x) : bedY(x);
+	return g.vehicle === 'hover' && inLake(x) ? Math.min(y, LAKE.level) : y;
+}
+/** Immersion, de 0 (à sec) à 1 (au fond). */
+export const wetness = (g: Game) =>
+	g.path || g.vehicle === 'hover' || !inLake(g.x)
+		? 0
+		: Math.max(0, Math.min(1, (bedY(g.x) - LAKE.level) / 70));
+export const onCable = (g: Game) => g.raised && g.x - crossings[g.index].x >= ZIP.from;
+const band = (x: number, from: number, to: number, ramp = 300) =>
+	smooth((x - from) / ramp) * smooth((to - x) / ramp);
+/** Météo en surface : vent de -1 (face) à 1 (dos), pluie et orage de 0 à 1. */
+export function weatherAt(x: number) {
+	return {
+		wind: band(x, 6504, 10004) + band(x, 12300, 15500) - band(x, 2960, 6400),
+		rain: band(x, 9900, 17400, 500),
+		storm: band(x, 12100, 17100)
+	};
+}
+export const sheltered = (g: Game) => g.path > 0 && depthAt(g.path, g.x - crossings[g.index].x) > 40;
+export function createGame(hasStars = false): Game {
+	return {
+		phase: 'ride',
+		ending: '',
+		t: 0,
+		x: 120,
+		v: 120,
+		y: 0,
+		vy: 0,
+		lifting: false,
+		misted: false,
+		rest: 0,
+		index: 0,
+		path: 0,
+		pick: 0,
+		vehicle: 'start',
+		previous: 'start',
+		changed: -9,
+		jumped: -9,
+		boost: 0,
+		stopped: 0,
+		stoppedFor: 1,
+		stopKind: '',
+		places: [],
+		meets: [],
+		animal: 'asleep',
+		hasStars,
+		hasKite: false,
+		hasJet: false,
+		raised: false,
+		lake: false,
+		kiteOpen: false,
+		kiteUsed: false,
+		charge: 0,
+		told: 0,
+		burn: 0,
+		surge: 0,
+		surgeV: 0,
+		bolt: -9,
+		boltX: 0,
+		sky: 0,
+		spin: 0,
+		events: [],
+		over: false
+	};
+}
+/** Galerie que « Descendre » viserait, ou 0. */
+export function nextPath(g: Game): PathIndex {
+	const c: Crossing | undefined = crossings[g.index];
+	if (!c || g.path) return 0;
+	const local = g.x - c.x;
+	return local < -700 ? 0 : local < 0 ? 2 : local < shapes[1].from ? 1 : 0;
+}
+function canPick(g: Game, path: PathIndex) {
+	const c: Crossing | undefined = crossings[g.index];
+	return !!c && !g.path && g.x - c.x > -700 && g.x - c.x < shapes[path].from;
+}
+/** Réserve une galerie (la prochaine par défaut), ou annule la réservation. */
+export function choose(g: Game, path?: PathIndex) {
+	if (g.pick && path === undefined) g.pick = 0;
+	else {
+		const wanted = path ?? nextPath(g);
+		if (wanted && canPick(g, wanted)) g.pick = g.pick === wanted ? 0 : wanted;
+	}
+}
+/** Mésaventure : de 1 à 2,5 s selon la vitesse. */
+function fall(g: Game, kind: Hazard | 'foudre') {
+	const hard = Math.max(0, Math.min(1, (g.v - defaults.safe) / 250));
+	g.stopped = g.stoppedFor = defaults.mishap * (0.5 + 0.75 * hard);
+	g.stopKind = kind;
+	g.v = 0;
+	g.surge = 0;
+	g.kiteOpen = false;
+}
+/**
+ * Cerf-volant : ramassé comme un objet, il reste sur le dos et s'ajoute au véhicule. Il s'ouvre
+ * seul quand on accélère vent dans le dos et se replie dès qu'on lâche, freine ou s'abrite.
+ */
+function stepKite(g: Game, dt: number, sprint: boolean, wind: number, storm: number) {
+	g.burn = Math.max(0, g.burn - dt);
+	const open = g.hasKite && sprint && wind > 0.3 && !g.burn;
+	if (open && !g.kiteOpen && !g.kiteUsed) {
+		g.kiteUsed = true;
+		g.events.push({ type: 'open' });
+	}
+	if (!open && g.kiteOpen && g.charge - CHARGE.wait >= CHARGE.daring) {
+		g.surge = 2;
+		g.surgeV = Math.min(640, g.v * 1.15);
+		g.charge = 0;
+		g.told = 0;
+		g.bolt = g.t;
+		g.boltX = g.x - 40;
+		g.events.push({ type: 'surge' });
+	}
+	g.kiteOpen = open;
+	if (!open) g.charge = Math.max(0, g.charge - dt * 1.5);
+	else if (storm > 0.5 && g.t - g.bolt > CHARGE.rest) g.charge += dt;
+	const charge = g.charge - CHARGE.wait;
+	if (charge < 0) g.told = 0;
+	if (charge >= 0 && g.told < 1) {
+		g.told = 1;
+		g.events.push({ type: 'charge' });
+	}
+	if (charge >= CHARGE.crackle && g.told < 2) {
+		g.told = 2;
+		g.events.push({ type: 'crackle' });
+	}
+	if (charge >= CHARGE.strike) {
+		g.bolt = g.t;
+		g.boltX = g.x;
+		fall(g, 'foudre');
+		g.charge = 0;
+		g.told = 0;
+		g.burn = 4;
+		g.events.push({ type: 'struck' });
+	}
+}
+/** Annonce chaque changement de temps une seule fois. */
+function announce(g: Game) {
+	const steps: [number, 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear'][] = [
+		[3950, 'headwind'],
+		[6550, 'tailwind'],
+		[10050, 'rain'],
+		[12250, 'storm'],
+		[17350, 'clear']
+	];
+	const next: (typeof steps)[number] | undefined = steps[g.sky];
+	if (next && g.x >= next[0]) {
+		g.sky += 1;
+		g.events.push({ type: next[1] });
+	}
+}
+/** Forme d'un chemin, avec l'emplacement de rencontre propre à un lieu s'il en a un. */
+export const shapeOf = (c: Crossing, k: PathIndex): Shape =>
+	c.paths[k].zone ? { ...shapes[k], zone: c.paths[k].zone } : shapes[k];
+/** Le cerf-volant et le jetpack s'ajoutent au véhicule et restent sur le dos. */
+export const owns = (g: Game, extra: Extra) => (extra === 'jet' ? g.hasJet : g.hasKite);
+/** Tracé de la route d'étoiles, de la falaise à l'autre rive. */
+export function arcY(x: number) {
+	const p = Math.max(0, Math.min(1, (x - EDGE) / (LANDING - EDGE)));
+	return groundY(EDGE) + (groundY(LANDING) - groundY(EDGE)) * p - 165 * Math.sin(Math.PI * p);
+}
+/** Durée du feu d'artifice avant l'écran de fin : tout est éteint quand il s'affiche. */
+export const SHOW = 6,
+	WORD = 5.2;
+export const FLIGHT = {
+	lift: 300,
+	gravity: 170,
+	climb: 190,
+	sink: 200,
+	ceiling: -60,
+	mist: 395,
+	cruise: 200,
+	fast: 390,
+	slow: 45
+};
+/** Vol libre : ↑ monte, → avance plus vite, ← ralentit. Rien n'est automatique, sauf les filets. */
+function stepFlight(g: Game, dt: number, braking: boolean, pushing: boolean, lifting: boolean) {
+	const f = FLIGHT,
+		past = g.x > FAR + 250;
+	g.lifting = lifting && !past;
+	// Passé le rivage, l'élan retombe pour se poser près du phare.
+	const target = braking || past ? f.slow : pushing ? f.fast : f.cruise;
+	g.v += Math.max(-170 * dt, Math.min(170 * dt, target - g.v));
+	g.vy = Math.max(-f.climb, Math.min(f.sink, g.vy + (g.lifting ? -f.lift : f.gravity) * dt));
+	g.x += g.v * dt;
+	g.y += g.vy * dt;
+	if (g.y < f.ceiling) {
+		g.y = f.ceiling;
+		g.vy = Math.max(0, g.vy);
+	}
+	// Bord de départ : on glisse dessus tant qu'on ne l'a pas quitté.
+	if (g.x < CLIFF && g.y > groundY(g.x)) {
+		g.y = groundY(g.x);
+		g.vy = Math.min(0, g.vy);
+	}
+	// Filets : la brume fait rebondir, et l'air remonte le long de l'autre rive.
+	if (g.x >= CLIFF && g.x < FAR && g.y > f.mist) {
+		g.y = f.mist;
+		g.vy = -165;
+		if (!g.misted) {
+			g.misted = true;
+			g.events.push({ type: 'mist' });
+		}
+	}
+	if (g.x > FAR - 14 && g.x < FAR + 30 && g.y > groundY(FAR) + 1) {
+		g.x = FAR - 14;
+		g.v = 0;
+		g.vy = Math.min(g.vy, -120);
+	} else if (g.x >= FAR && g.y >= groundY(g.x)) {
+		g.y = groundY(g.x);
+		g.ending = 'jet';
+		g.phase = 'shore';
+		g.rest = SHOW;
+		g.v = 0;
+		g.lifting = false;
+		g.events.push({ type: 'shore' });
+	}
+}
+function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lifting: boolean) {
+	if (g.phase === 'flight') stepFlight(g, dt, braking, pushing, lifting);
+	else if (g.phase === 'stars') {
+		const target = braking ? defaults.slow : defaults.cruise * (pushing ? vehicles[g.vehicle].top : 1);
+		g.v += Math.max(-120 * dt, Math.min(120 * dt, target - g.v));
+		// L'arrivée ralentit toute seule.
+		g.v = Math.min(g.v, 70 + Math.sqrt(Math.max(0, 260 * (LANDING - g.x))));
+		g.x = Math.min(LANDING, g.x + g.v * dt);
+		g.spin += g.v * dt;
+		g.y = arcY(g.x);
+		if (g.x >= LANDING) {
+			g.ending = 'stars';
+			g.phase = 'shore';
+			g.rest = SHOW;
+			g.v = 0;
+			g.events.push({ type: 'shore' });
+		}
+	} else if (g.phase === 'camp' || g.phase === 'shore') {
+		g.rest -= dt;
+		if (g.rest <= 0) {
+			g.over = true;
+			g.events.push({ type: 'end' });
+		}
+	}
+}
+/** Freiner l'emporte sur accélérer ; sans action, on revient à l'allure normale. */
+export function step(g: Game, dt: number, braking: boolean, pushing = false, lifting = false) {
+	if (g.over) return;
+	g.t += dt;
+	if (g.phase !== 'ride') {
+		stepEnding(g, dt, braking, pushing, lifting);
+		return;
+	}
+	const k = defaults,
+		v = vehicles[g.vehicle];
+	if (g.stopped > 0) {
+		g.stopped -= dt;
+		if (g.stopped <= 0) {
+			g.stopped = 0;
+			g.v = 40;
+		}
+		return;
+	}
+	const before = g.x,
+		weather = weatherAt(g.x),
+		wet = wetness(g),
+		cable = onCable(g),
+		open = sheltered(g) || wet > 0.5 ? 0 : 1;
+	announce(g);
+	const wind = weather.wind * open,
+		sprint = pushing && !braking;
+	stepKite(g, dt, sprint, wind, weather.storm);
+	if (g.stopped > 0) return;
+	const head = Math.max(0, -wind) * (1 - v.wind),
+		grip = 1 - weather.rain * open * (1 - v.grip);
+	const c: Crossing | undefined = crossings[g.index];
+	const slope = (riderY(g, g.x + 5) - riderY(g, g.x - 5)) / 10;
+	g.boost = Math.max(0, g.boost - dt * 45);
+	const pulled = g.kiteOpen;
+	g.surge = Math.max(0, g.surge - dt);
+	const gust = 1 + Math.max(0, wind) * 0.2 - head * (sprint ? 1 : 0.5);
+	let target =
+		k.cruise *
+			(sprint ? 1 + (v.top - 1) * (1 - 0.7 * wet) : 1) *
+			(1 - 0.4 * wet) *
+			gust *
+			(1 + k.relief * slope) *
+			(pulled ? k.pull : 1) +
+		g.boost;
+	let gain = (sprint ? k.push * v.push : k.accel) * (1 - head);
+	if (g.surge > 0) {
+		target = Math.max(target, g.surgeV);
+		gain = 320;
+	} else if (pulled) gain = 220;
+	if (braking) target = k.slow;
+	target = Math.min(target, 640);
+	// Roue libre : sans freiner, l'élan ne se perd que lentement.
+	let loss = braking ? k.brake * v.brake * grip * (1 - 0.4 * slope) * (1 + 1.5 * wet) : k.coast + 200 * wet;
+	if (cable && !braking) {
+		target = Math.max(g.v, ZIP.max);
+		gain = ZIP.rise + (sprint ? ZIP.push : 0);
+	} else if (cable) loss = ZIP.brake * (1 - 0.3 * weather.rain);
+	g.v += Math.max(-loss * dt, Math.min(gain * dt, target - g.v));
+	g.x += g.v * dt;
+	g.spin += g.v * dt;
+	// Avec le jetpack, on décolle sans s'arrêter ; sinon on s'arrête toujours avant le vide.
+	if (!g.hasJet && !g.hasStars) g.v = Math.min(g.v, Math.sqrt(Math.max(0, 320 * (EDGE - g.x))) + 12);
+	if (g.x >= EDGE) {
+		g.x = EDGE;
+		g.surge = 0;
+		g.kiteOpen = false;
+		if (g.hasStars) {
+			g.phase = 'stars';
+			g.y = groundY(g.x);
+			g.events.push({ type: 'road' });
+		} else if (g.hasJet) {
+			g.phase = 'flight';
+			g.previous = g.vehicle;
+			g.vehicle = 'jet';
+			g.changed = g.t;
+			g.y = groundY(g.x);
+			g.vy = -150;
+			g.events.push({ type: 'flight' });
+		} else {
+			g.v = 0;
+			g.phase = 'camp';
+			g.rest = 5.5;
+			g.events.push({ type: 'camp' });
+		}
+		return;
+	}
+	if (inLake(g.x) !== g.lake) {
+		g.lake = inLake(g.x);
+		if (g.lake) g.events.push({ type: g.vehicle === 'hover' ? 'skim' : 'dive' });
+	}
+	if (!c) return;
+	const at = (local: number) => before < c.x + local && g.x >= c.x + local;
+	if (!g.path)
+		for (const path of [2, 1] as const)
+			if (g.pick === path && at(shapes[path].from)) {
+				g.path = path;
+				g.pick = 0;
+			}
+	const data = c.paths[g.path],
+		s = shapeOf(c, g.path);
+	if (data.zip && at(ZIP.pier)) g.raised = true;
+	if (g.raised && at(ZIP.from)) g.events.push({ type: 'zip' });
+	if (g.raised && at(ZIP.to)) {
+		g.raised = false;
+		g.v = Math.min(g.v, 300);
+	}
+	if (data.hazard && at(s.hazard)) {
+		const now = vehicles[g.vehicle];
+		if (now.good.includes(data.hazard)) {
+			if (!braking && g.v > 130) {
+				g.boost = 55;
+				g.jumped = g.t;
+				g.events.push({ type: 'stylish', hazard: data.hazard });
+			}
+		} else if (now.bad.includes(data.hazard)) {
+			if (g.v > k.safe) {
+				fall(g, data.hazard);
+				g.events.push({ type: 'mishap', hazard: data.hazard });
+			} else g.events.push({ type: 'careful', hazard: data.hazard });
+		}
+	}
+	if (at(s.object)) {
+		g.previous = g.vehicle;
+		g.vehicle = data.vehicle;
+		g.changed = g.t;
+		g.animal = 'asleep';
+		g.places.push(data.place);
+		g.events.push({ type: 'place', place: data.place, vehicle: data.vehicle });
+	}
+	if (data.extra && at(s.extra) && !owns(g, data.extra)) {
+		if (data.extra === 'jet') g.hasJet = true;
+		else g.hasKite = true;
+		g.events.push({ type: data.extra });
+	}
+	const local = g.x - c.x,
+		limit = g.vehicle === 'mono' ? k.calmMono : k.calm;
+	if (local >= s.zone && local < s.zone + 100 && g.animal !== 'fled')
+		g.animal = g.v > limit ? 'alert' : 'asleep';
+	if (at(s.zone + 100)) {
+		if (g.v <= limit) {
+			g.animal = 'met';
+			g.meets.push(data.meet);
+			g.events.push({ type: 'met', meet: data.meet });
+		} else {
+			g.animal = 'fled';
+			g.events.push({ type: 'fled', meet: data.meet });
+		}
+	}
+	if (at(s.to) || at(LENGTH)) {
+		g.path = 0;
+		if (local >= LENGTH) {
+			g.index += 1;
+			g.pick = 0;
+			g.animal = 'asleep';
+		}
+	}
+}

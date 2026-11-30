@@ -75,6 +75,18 @@ Les compétences, le parcours et les moyens de contact complètent cette lecture
 
 L’horizon garde la même hauteur entre Accueil, Projets et Profil. La frise réserve l’espace sous le sol. Au pied du Profil, le vélo relie les quatre étapes du parcours en un passage lorsque les repères sous ses roues entrent à l’écran. La frise reste entièrement lisible après le passage, et s’affiche directement en mouvement réduit.
 
+## La balade
+
+Un petit jeu secondaire, sur sa propre page (`/balade`), accessible par un lien discret du pied de page. Il reprend le cycliste et le paysage de l’accueil : un voyage du matin à la nuit, avec des lieux à découvrir et une constellation à compléter.
+
+- **Exception limitée à cette page** : boucle JavaScript continue, animations de plus de 5 secondes, en-tête, dock et pied de page masqués. Un lien « Quitter » et un bouton « Pause » restent toujours accessibles (Échap, souris ou tabulation quand ils sont effacés), et la boucle s’arrête en pause, à la fin et quand l’onglet est masqué. Les règles de « Scène d’accueil » ne changent pas.
+- **Aucun échec, aucun chrono** : une erreur fait perdre un peu de temps, jamais la partie. Ne rien faire mène aussi à une fin.
+- **Logique du monde** : tout objet est posé sur la route ou vient du paysage (pas de coffre, de code ni de monnaie).
+- **Lumière** : elle suit l’avancée du voyage et non le thème ; les dialogues suivent le thème et les tokens du site, les boutons posés sur le paysage gardent le même voile dans les deux thèmes.
+- **Accessibilité** : clavier, souris et tactile ; commandes par appui au choix ; annonces textuelles de ce que l’image montre ; « À mon rythme » propose le même voyage par étapes fixes, mis en avant quand les animations sont réduites. Pas de flash plein écran ; au plus un éclair toutes les 6 secondes, aucun en mouvement réduit.
+- **Immersion** : les commandes s’effacent au clavier et reviennent avec la souris ou la tabulation ; au tactile, elles restent en voile discret. Un appui ne change pas leur aspect : le cycliste (posture, poussière, traits de vitesse) montre l’effort. Seul le mode par appui affiche un état.
+- **Pied de page** : le lien reste sur la ligne du copyright. Sa hauteur cale la fin du défilement de l’accueil.
+
 ## Scène d’accueil
 
 ### Origine

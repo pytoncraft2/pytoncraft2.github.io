@@ -12,9 +12,11 @@ type Props = {
 	title: string;
 	description: string;
 	skipTarget?: string;
+	/** Page plein écran (jeu) : sans en-tête, dock ni pied de page ; elle fournit son lien de sortie. */
+	immersive?: boolean;
 };
 
-const { title, description, skipTarget = 'contenu' } = Astro.props;
+const { title, description, skipTarget = 'contenu', immersive = false } = Astro.props;
 ---
 
 <!doctype html>
@@ -171,16 +173,16 @@ const { title, description, skipTarget = 'contenu' } = Astro.props;
 	</head>
 	<body>
 		<a class="skip-link" href={`#${skipTarget}`}>Aller au contenu</a>
-		<a class="skip-link" href="#menu">Aller au menu</a>
+		{!immersive && <a class="skip-link" href="#menu">Aller au menu</a>}
 		<div class="app">
-			<Header client:load />
+			{!immersive && <Header client:load />}
 			<div class="stage">
 				<main id="contenu" tabindex="-1">
 					<slot />
 				</main>
 			</div>
-			<Footer />
-			<Dock client:load pathname={Astro.url.pathname} />
+			{!immersive && <Footer />}
+			{!immersive && <Dock client:load pathname={Astro.url.pathname} />}
 		</div>
 	</body>
 </html>

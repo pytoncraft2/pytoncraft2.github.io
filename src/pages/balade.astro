@@ -1,0 +1,44 @@
+---
+import Balade from '#lib/components/Balade.svelte';
+import { withBase } from '#lib/paths.js';
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+	title="La balade • Timothée Hennequin"
+	description="Un petit jeu dans le paysage du portfolio : un voyage à vélo, des lieux à découvrir et un ciel à remplir."
+	immersive
+>
+	<h1 class="title">La balade</h1>
+	<Balade client:load homeHref={withBase('/')} />
+	<noscript>
+		<p class="fallback">
+			Ce jeu a besoin de JavaScript. <a href={withBase('/')}>Retour à l’accueil</a>
+		</p>
+	</noscript>
+</BaseLayout>
+
+<style>
+	/* Le titre visible est celui de l'écran de départ. */
+	.title {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	.fallback {
+		position: fixed;
+		inset: 0;
+		display: grid;
+		place-content: center;
+		margin: 0;
+		padding: var(--spacing-4);
+		background: var(--surface-subtle);
+		color: var(--text-primary);
+		font: 400 var(--text-body-m-size) / var(--text-body-m-line) var(--font-sans);
+		text-align: center;
+	}
+</style>
