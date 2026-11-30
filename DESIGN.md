@@ -150,6 +150,7 @@ La navigation doit rester évidente : le dock a une place fixe et ne se déplace
 - Sur ordinateur, le dock reste vertical sur le bord gauche dès l’arrivée sur le site et pendant le défilement.
 - Aucune fonction ne dépend du glisser-déposer.
 - Un carrousel affiche sa position et propose des contrôles utilisables au clavier et au toucher. Éviter le défilement automatique.
+- Le carrousel est précédé d’un lien « Passer les projets », visible au focus, car chaque carte est un arrêt de tabulation. Le réserver aux longues suites de liens. Le lien d’une carte porte le nom de son projet (`aria-label`).
 - Le carrousel de l’accueil présente toutes les études de cas, groupées par domaine : le développement web d’abord (projets professionnels, puis académiques), puis la conception UX/UI, puis l’IoT. Le visiteur qui cherche une technologie continue de faire défiler les cartes sans changer de page. Les projets les plus solides de chaque groupe passent en premier.
 - Le défilement par sections doit laisser consulter librement les contenus longs et les zones disposant de leur propre défilement.
 - Sur l’accueil, le passage d’une section à l’autre glisse en 0,6 à 0,95 s (`snap-blocks.ts`), avec un départ et une arrivée progressifs.

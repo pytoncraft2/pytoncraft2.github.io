@@ -104,7 +104,10 @@ const cards: CarouselProject[] = (await getFeaturedProjects()).map(({ id, data }
 
 		<div id="projets" class="anchor"></div>
 		<section class="section section-flush snap-block" data-section="projets" aria-labelledby="projets-title">
-			<h2 id="projets-title" class="ds-h2">Sélection de projets</h2>
+			<div class="projects-head">
+				<h2 id="projets-title" class="ds-h2">Sélection de projets</h2>
+				<a class="skip-projects" href="#profil">Passer les projets</a>
+			</div>
 			<ProjectCarousel client:load projects={cards} />
 		</section>
 
@@ -510,6 +513,34 @@ const cards: CarouselProject[] = (await getFeaturedProjects()).map(({ id, data }
 
 	.section h2 {
 		margin: 0 0 var(--spacing-4);
+	}
+
+	.projects-head {
+		position: relative;
+	}
+
+	/* Lien d’évitement du carrousel (un arrêt de tabulation par carte) : visible au focus seulement,
+	   par-dessus le haut des cartes. */
+	.skip-projects {
+		position: absolute;
+		top: calc(100% + var(--spacing-2));
+		left: 0;
+		z-index: 1;
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		padding: var(--spacing-3) var(--spacing-4);
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-md);
+		background: var(--surface-elevated);
+		color: var(--text-primary);
+		font: 500 var(--text-label-m-size) / var(--text-label-m-line) var(--font-sans);
+		text-decoration: none;
+	}
+
+	.skip-projects:not(:focus) {
+		clip-path: inset(50%);
+		pointer-events: none;
 	}
 
 	.section h3 {
