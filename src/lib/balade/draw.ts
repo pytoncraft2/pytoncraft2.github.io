@@ -1372,7 +1372,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				if (c.x + s.to < left || c.x > right) return;
 				const here = i === game.index && game.path === k,
 					// Du dehors, seuls l'obstacle et le véhicule se voient : ils sont dans l'amorce.
-					open = !k || (opened.get(p.place) ?? 0) > 0.5;
+					shown = k ? (opened.get(p.place) ?? 0) : 1,
+					open = shown > 0.5;
 				if (p.hazard)
 					placed(c.x + s.hazard, y(s.hazard), () => {
 						if (p.hazard === 'tronc') {
@@ -1425,10 +1426,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					});
 				const met = game.meets.includes(p.meet);
 				const state = met ? 'met' : here && game.x > c.x + s.object ? game.animal : 'asleep';
-				if (open && c.x + s.zone + 130 > left)
-					placed(c.x + s.zone + 130, y(s.zone + 130), () =>
-						animal(p.meet, state, Math.max(0, (game.x - c.x - s.zone - 100) / 170))
-					);
+				if (shown && c.x + s.zone + 130 > left)
+					placed(c.x + s.zone + 130, y(s.zone + 130), () => {
+						// L'animal d'une galerie apparaît avec elle.
+						ctx.globalAlpha = shown;
+						animal(p.meet, state, Math.max(0, (game.x - c.x - s.zone - 100) / 170));
+					});
 			})
 		);
 		const airborne = airborneOrShore();
