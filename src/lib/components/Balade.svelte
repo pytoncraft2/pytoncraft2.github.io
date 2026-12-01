@@ -319,6 +319,9 @@
 			case 'fork':
 				say(touch ? 'Un panneau : toucher « Monter » pour le sentier' : 'Un panneau : ↑ pour le sentier');
 				break;
+			case 'grotto':
+				say(touch ? 'Une grotte : toucher « Grotte » pour descendre' : 'Une grotte : ↓ pour descendre');
+				break;
 			case 'sign':
 				say(`« ${SIGN.text} »`);
 				break;
@@ -366,7 +369,7 @@
 
 	type SimpleEvent = Exclude<
 		GameEvent['type'],
-		'place' | 'met' | 'fled' | 'back' | 'sign' | 'fork' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
+		'place' | 'met' | 'fled' | 'back' | 'sign' | 'fork' | 'grotto' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
 	>;
 	const messages: Record<SimpleEvent, string> = {
 		kite: 'Cerf-volant ! Il s’ouvre vent dans le dos, avec →',
@@ -389,7 +392,6 @@
 		summit: 'Le sommet !',
 		zip: 'La grande tyrolienne ! ← pour ralentir',
 		skis: 'Des skis ! → pour le schuss',
-		grotto: 'Une grotte : ↓ pour descendre',
 		kicker: 'Le tremplin !',
 		cavern: 'Une grotte de glace',
 		home: 'La neige s’arrête : retour vers la plaine',
@@ -745,6 +747,7 @@
 			<h2 id="balade-title" class="ds-h2">La balade</h2>
 			<ul class="keys">
 				<li><kbd>←</kbd> Freiner</li>
+				<li><kbd>↑</kbd> Monter</li>
 				<li><kbd>↓</kbd> Descendre</li>
 				<li><kbd>→</kbd> Accélérer</li>
 			</ul>
@@ -1067,10 +1070,20 @@
 	}
 
 	.keys {
+		/* Quatre touches tiennent sur une ligne de téléphone, sinon sur deux (ci-dessous). */
+		gap: min(var(--spacing-5), 2vw);
 		padding: 0;
 		list-style: none;
 		color: var(--text-secondary);
 		font-size: var(--text-body-s-size);
+	}
+
+	@media (width < 22rem) {
+		.keys {
+			display: grid;
+			grid-template-columns: repeat(2, max-content);
+			gap: var(--spacing-2) var(--spacing-5);
+		}
 	}
 
 	.keys li {
