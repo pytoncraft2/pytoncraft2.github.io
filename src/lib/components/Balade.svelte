@@ -13,10 +13,15 @@
 		type Notebook
 	} from '#lib/balade/notebook.js';
 	import {
+		ALP,
 		CLIFF,
 		SIGN,
 		beat,
+		bonus,
+		canClimb,
+		canDive,
 		choose,
+		chooseTrail,
 		createGame,
 		crossings,
 		galloping,
@@ -35,9 +40,11 @@
 	import {
 		atCliff,
 		bearAtCliff,
+		canFollowSign,
 		canRide,
 		canTurnBack,
 		describePath,
+		followSign,
 		openPaths,
 		passAnimal,
 		pathNames,
@@ -70,12 +77,14 @@
 	let downLabel = $state('↓ Descendre');
 	let flying = $state(false);
 	let picked = $state(false);
+	/** Le panneau est en vue : le bouton central choisit le sentier. */
+	let climbing = $state(false);
 	let pressed = $state<Record<Control, boolean>>({ brake: false, push: false, lift: false });
 	let walk = $state.raw(startWalk());
 	// Remplacé à chaque ajout, jamais modifié sur place.
 	let notebook = $state.raw<Notebook>(emptyNotebook());
 	const animalCount = $derived(notebook.meets.size);
-	const placeCount = $derived(notebook.places.size);
+	const placeCount = $derived([...notebook.places].filter((place) => !bonus.some((b) => b.place === place)).length);
 	let endTitle = $state('');
 	/** Ceux qui partagent le feu du camp, dit en toutes lettres. */
 	let campfire = $state('');
@@ -129,6 +138,10 @@
 
 	/** Mode par appui : un appui pour agir, un autre pour arrêter. Freiner et accélérer s'excluent. */
 	function flip(control: Control) {
+		if (control === 'lift' && game.phase !== 'flight') {
+			chooseTrail(game);
+			return;
+		}
 		let on = !latched[control];
 		// Les fenêtres du rythme sont plus larges dans ce mode.
 		if (control === 'push') beat(game, true);
@@ -196,13 +209,23 @@
 
 	function syncControls(braking: boolean, pushing: boolean) {
 		flying = game.phase === 'flight';
-		picked = game.pick > 0;
+		climbing = canClimb(game);
+		const diving = canDive(game);
+		picked = game.pick > 0 || game.dive || (climbing && game.climb);
 		pressed = { brake: braking, push: pushing, lift: active('lift') };
 		const next = nextPath(game);
 		const target = next ? crossings[game.index].paths[next] : undefined;
 		const extra = target?.extra && !owns(game, target.extra) ? target.extra : undefined;
 		downLabel = flying
 			? '↑ Monter'
+			: climbing
+				? game.climb
+					? '↑ Annuler'
+					: '↑ Monter'
+			: diving
+				? game.dive
+					? '↓ Annuler'
+					: '↓ Grotte'
 			: game.pick
 				? '↓ Annuler'
 				: target
@@ -216,6 +239,14 @@
 
 	/** Décrit à temps ce que l'image annonce : objets d'un croisement, animal endormi. */
 	function announceAhead() {
+		if (game.alp) {
+			const local = game.x - ALP.x;
+			if (local > ALP.fork + 500 && local < ALP.zone && nearAnimal !== -2) {
+				nearAnimal = -2;
+				notice = 'Un animal dort devant : freiner pour le rencontrer.';
+			}
+			return;
+		}
 		if (game.index >= crossings.length) return;
 		const crossing = crossings[game.index];
 		const local = game.x - crossing.x;
@@ -269,6 +300,8 @@
 		switch (event.type) {
 			case 'place':
 				if (remember('places', event.place)) fresh += 1;
+				// Le tremplin et la grotte s'annoncent déjà d'eux-mêmes.
+				if (game.alp) break;
 				say(
 					event.vehicle === 'mono'
 						? `${event.place} · Monocycle. Deux fois ← : demi-tour`
@@ -283,6 +316,9 @@
 				say(isNew ? `${event.meet} : nouvelle rencontre` : `${event.meet} : content de vous revoir`);
 				break;
 			}
+			case 'fork':
+				say(touch ? 'Un panneau : toucher « Monter » pour le sentier' : 'Un panneau : ↑ pour le sentier');
+				break;
 			case 'sign':
 				say(`« ${SIGN.text} »`);
 				break;
@@ -330,7 +366,7 @@
 
 	type SimpleEvent = Exclude<
 		GameEvent['type'],
-		'place' | 'met' | 'fled' | 'back' | 'sign' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
+		'place' | 'met' | 'fled' | 'back' | 'sign' | 'fork' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
 	>;
 	const messages: Record<SimpleEvent, string> = {
 		kite: 'Cerf-volant ! Il s’ouvre vent dans le dos, avec →',
@@ -348,7 +384,15 @@
 		skim: 'L’hoverboard file sur l’eau',
 		surf: 'Le skateboard surfe sur son élan !',
 		dive: 'Plongée au fond du lac',
-		zip: 'Tyrolienne ! ← pour retenir',
+		trail: 'Le sentier : prendre de l’élan avant les raidillons',
+		cloud: 'Au-dessus des nuages',
+		summit: 'Le sommet !',
+		zip: 'La grande tyrolienne ! ← pour ralentir',
+		skis: 'Des skis ! → pour le schuss',
+		grotto: 'Une grotte : ↓ pour descendre',
+		kicker: 'Le tremplin !',
+		cavern: 'Une grotte de glace',
+		home: 'La neige s’arrête : retour vers la plaine',
 		mist: 'La brume renvoie vers le haut',
 		flight: 'À vous de voler : ↑ pour monter',
 		leave: 'Retour sur la route',
@@ -443,7 +487,6 @@
 		game = createGame(notebook.meets.size);
 		const { index, path, vehicle, hasKite, hasJet, places, meets } = walk;
 		Object.assign(game, { index, path: path ?? 0, vehicle, hasKite, hasJet, places, taken: places, meets, x: walkX(walk), v: 0 });
-		game.raised = crossings[index]?.paths[path ?? 0].zip === true && path === 0;
 		void show('walk');
 	}
 
@@ -458,6 +501,13 @@
 	function pickPath(path: PathIndex) {
 		walk = takePath(walk, path);
 		if (remember('places', walk.places[walk.places.length - 1])) fresh += 1;
+		showWalk();
+	}
+
+	function climbMountain(cavern: boolean) {
+		walk = followSign(walk, cavern);
+		if (remember('places', walk.places[walk.places.length - 1])) fresh += 1;
+		remember('meets', walk.meets[walk.meets.length - 1]);
 		showWalk();
 	}
 
@@ -516,6 +566,7 @@
 			if (!tapMode) {
 				if (control === 'brake' && !event.repeat) pressBrake();
 				if (control === 'push' && !event.repeat) beat(game);
+				if (control === 'lift' && !event.repeat) chooseTrail(game);
 				held[control] = true;
 			}
 			else if (!event.repeat) flip(control);
@@ -550,6 +601,7 @@
 	function onDown(event: MouseEvent) {
 		if (!running()) return;
 		if (flying) toggle(event, 'lift');
+		else if (climbing) chooseTrail(game);
 		else choose(game);
 	}
 
@@ -557,6 +609,8 @@
 		if (!running()) return;
 		const path = renderer?.galleryAt(event.offsetX, event.offsetY);
 		if (path) choose(game, path);
+		else if (canDive(game) && renderer?.grottoAt(event.offsetX, event.offsetY)) choose(game);
+		else if (renderer?.trailAt(event.offsetX, event.offsetY)) chooseTrail(game);
 	}
 
 	function onTapMode() {
@@ -730,6 +784,14 @@
 						<button class="action" type="button" onclick={() => crossVoid('swim')}>Foncer sans prendre d’appui</button>
 					{/if}
 				{:else if walk.path === null}
+					{#if canFollowSign(walk)}
+						<button class="action" type="button" onclick={() => climbMountain(false)}>
+							Suivre le panneau, et prendre le tremplin
+						</button>
+						<button class="action" type="button" onclick={() => climbMountain(true)}>
+							Suivre le panneau, et descendre doucement
+						</button>
+					{/if}
 					{#each openPaths(walk) as path (path)}
 						<button class="action" type="button" onclick={() => pickPath(path)}>
 							{describePath(walk, path, notebook.places)}
@@ -766,6 +828,14 @@
 							{/if}
 						</span>
 					</li>
+				{/each}
+				{#each bonus as path (path.place)}
+					{#if notebook.places.has(path.place)}
+						<li class="known">
+							<span class="stamp-name">{path.place}</span>
+							<span class="stamp-detail">{notebook.meets.has(path.meet) ? path.meet : 'Bonus'}</span>
+						</li>
+					{/if}
 				{/each}
 				{#if notebook.grove}
 					<li class="known">

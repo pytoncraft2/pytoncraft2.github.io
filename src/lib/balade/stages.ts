@@ -2,7 +2,7 @@
  * « À mon rythme » : le même voyage par étapes fixes, sans défilement ni réflexe. Les chemins, les
  * objets et le carnet sont ceux du jeu ; seule la vitesse n'entre plus en compte.
  */
-import { CLIFF, EDGE, GROVE, SIGN, crossings, shapeOf, vehicles } from './rules.js';
+import { bonus, CLIFF, EDGE, GROVE, SIGN, crossings, shapeOf, vehicles } from './rules.js';
 import type { Ending, Extra, PathIndex, VehicleId } from './rules.js';
 
 export type Walk = {
@@ -15,6 +15,8 @@ export type Walk = {
 	hasJet: boolean;
 	places: string[];
 	meets: string[];
+	/** Le panneau de la grande plaine a été suivi. */
+	climbed: boolean;
 	/** Ce qui vient de se passer, en une ou deux phrases. */
 	story: string;
 };
@@ -31,6 +33,7 @@ export function startWalk(): Walk {
 		hasJet: false,
 		places: [],
 		meets: [],
+		climbed: false,
 		story: 'Il fait beau, la route est libre. Un premier croisement approche.'
 	};
 }
@@ -71,8 +74,7 @@ export function takePath(walk: Walk, path: PathIndex): Walk {
 			: `${data.place}, en ${vehicles[data.vehicle].name.toLowerCase()}. `,
 		data.extra === 'kite' && !walk.hasKite ? 'Un cerf-volant se plie dans le dos. ' : '',
 		data.extra === 'jet' ? 'Un jetpack servira plus loin. ' : '',
-		data.zip && bear ? 'L’ours marche dans l’eau du port, sous la tyrolienne. ' : '',
-		data.zip && !bear ? 'Une tyrolienne passe au-dessus des voiliers. ' : '',
+		data.place === 'Port' ? 'Un ponton longe les voiliers. ' : '',
 		'Quelque chose dort un peu plus loin.'
 	].join('');
 	return {
@@ -108,6 +110,25 @@ function roadStory(index: number, vehicle: VehicleId, hasKite: boolean) {
 	return 'Le ciel se dégage. La route s’arrête au bord d’une falaise.';
 }
 
+/** Le détour par la montagne se propose une fois, dans la grande plaine ; l'ours est trop lourd. */
+export const canFollowSign = (walk: Walk) =>
+	walk.index === 2 && walk.path === null && walk.vehicle !== 'bear' && !walk.climbed;
+
+/** Détour complet, par le tremplin ou par la grotte. On revient juste après le panneau. */
+export function followSign(walk: Walk, cavern: boolean): Walk {
+	const { place, meet } = bonus[cavern ? 1 : 0];
+	const way = cavern
+		? 'La descente à skis, tout en douceur, glisse dans une grotte de glace'
+		: 'La descente à skis, en schuss, finit par un tremplin au-dessus d’une crevasse';
+	return {
+		...walk,
+		climbed: true,
+		places: [...walk.places, place],
+		meets: [...walk.meets, meet],
+		story: `Le sentier grimpe, raide : la prairie, la forêt, la roche, puis la neige. Au sommet, une grande tyrolienne file d’une montagne à l’autre. ${way}. Rencontre : ${meet}. La neige s’arrête, et l’on retrouve la plaine.`
+	};
+}
+
 /** Ralentir permet la rencontre ; sinon l'animal s'en va et l'on continue. */
 export function passAnimal(walk: Walk, slow: boolean): Walk {
 	if (walk.path === null) return walk;
@@ -119,7 +140,10 @@ export function passAnimal(walk: Walk, slow: boolean): Walk {
 		index,
 		path: null,
 		meets: slow ? [...walk.meets, meet] : walk.meets,
-		story: met + roadStory(index, walk.vehicle, walk.hasKite)
+		story:
+			met +
+			roadStory(index, walk.vehicle, walk.hasKite) +
+			(index === 2 && walk.vehicle !== 'bear' ? ' Un panneau montre aussi un sentier, vers la montagne.' : '')
 	};
 }
 

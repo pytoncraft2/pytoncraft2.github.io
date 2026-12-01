@@ -1,4 +1,4 @@
-import { crossings } from './rules.js';
+import { bonus, crossings } from './rules.js';
 
 /** Carnet du joueur : gardé dans son navigateur si possible, sinon le temps de la page. */
 export type Notebook = {
@@ -29,7 +29,7 @@ export function loadNotebook(): Notebook {
 			const { places, meets } = saved;
 			notebook.grove = 'grove' in saved && saved.grove === true;
 			if (Array.isArray(places) && Array.isArray(meets)) {
-				for (const path of allPaths) {
+				for (const path of [...allPaths, ...bonus]) {
 					if (places.includes(path.place)) notebook.places.add(path.place);
 					if (meets.includes(path.meet)) notebook.meets.add(path.meet);
 				}

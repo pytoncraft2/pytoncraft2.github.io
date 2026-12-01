@@ -4,7 +4,7 @@
  * se passer, à lire puis vider par l'appelant.
  */
 
-export type VehicleId = 'start' | 'mono' | 'hover' | 'skate' | 'vtt' | 'route' | 'scoot' | 'jet' | 'bear';
+export type VehicleId = 'start' | 'mono' | 'hover' | 'skate' | 'vtt' | 'route' | 'scoot' | 'ski' | 'jet' | 'bear';
 export type Hazard = 'tronc' | 'verre';
 export type Extra = 'kite' | 'jet';
 /** 0 : surface, 1 : galerie courte, 2 : galerie profonde. */
@@ -21,7 +21,7 @@ export type GameEvent =
 	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
 	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
 	| { type: 'gallop' | 'unison' | 'charging' | 'leap' | 'short' | 'splash' }
-	| { type: 'sign' }
+	| { type: 'sign' | 'fork' | 'trail' | 'cloud' | 'summit' | 'skis' | 'kicker' | 'grotto' | 'cavern' | 'home' }
 	| { type: 'grove' | 'leave' | 'mount' | 'snore' | 'swim' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
 	| { type: 'flight' | 'camp' | 'shore' | 'end' };
@@ -56,7 +56,6 @@ export type PathData = {
 	hazard?: Hazard;
 	extra?: Extra;
 	zone?: number;
-	zip?: boolean;
 };
 
 export type Crossing = { x: number; paths: readonly [PathData, PathData, PathData] };
@@ -96,7 +95,18 @@ export type Game = {
 	animal: AnimalState;
 	hasKite: boolean;
 	hasJet: boolean;
-	raised: boolean;
+	/** Sur le chemin bonus. */
+	alp: boolean;
+	/** Cumul des décalages d'abscisse : `x + pan` ne saute jamais, pour les collines et l'herbe. */
+	pan: number;
+	/** Sentier choisi au panneau ; panneau déjà signalé ; véhicule porté sur le dos à skis. */
+	climb: boolean;
+	forked: boolean;
+	carried: VehicleId | '';
+	/** Grotte de glace choisie avec ↓. */
+	dive: boolean;
+	/** Dans la grotte de glace, par choix ou faute d'élan pour le tremplin. */
+	cavern: boolean;
 	lake: boolean;
 	/** Abscisse où le skateboard lancé sur le lac commence à couler ; 0 s'il ne surfe pas. */
 	surfTo: number;
@@ -224,6 +234,17 @@ export const vehicles: Record<VehicleId, Vehicle> = {
 		good: [],
 		bad: ['tronc', 'verre']
 	},
+	// Lent à plat, il prend toute sa vitesse dans la pente (voir `ALP.relief`).
+	ski: {
+		name: 'Skis',
+		wind: 0.85,
+		grip: 0.95,
+		top: 1.25,
+		push: 0.9,
+		brake: 1.2,
+		good: [],
+		bad: ['tronc', 'verre']
+	},
 	// Trouvé dans la clairière : rien ne l'arrête, mais il est trop gros pour les galeries.
 	bear: {
 		name: 'Ours',
@@ -274,7 +295,7 @@ export const crossings: readonly Crossing[] = [
 	{
 		x: 10360,
 		paths: [
-			{ vehicle: 'skate', place: 'Port', meet: 'Héron', zone: 1300, zip: true },
+			{ vehicle: 'skate', place: 'Port', meet: 'Héron' },
 			{ vehicle: 'mono', place: 'Racines géantes', meet: 'Hérisson', hazard: 'tronc' },
 			{ vehicle: 'hover', place: 'Lac de cristal', meet: 'Salamandre', extra: 'kite' }
 		]
@@ -299,7 +320,105 @@ export const smooth = (t: number) => {
 	t = Math.max(0, Math.min(1, t));
 	return t * t * (3 - 2 * t);
 };
-export const groundY = (x: number) => 265 + 16 * Math.sin(x / 430);
+/** Relief de la route, sans le lac ni la montagne. */
+const WAVE = 430;
+const road = (x: number) => 265 + 16 * Math.sin(x / WAVE);
+/**
+ * Chemin bonus. Au début de la grande plaine, un panneau propose un sentier qui part de `TRAIL.from`. La
+ * montagne (`ALP`) est en fait loin de la route, en abscisses locales, mais son pied et son arrivée sont
+ * des copies exactes de la plaine : on y entre et on en sort sans que rien ne change à l'image.
+ * `TRAIL.back` tombe sur la même phase du relief que `ALP.end`, pour que le retour se raccorde aussi.
+ */
+export const ALP = {
+	x: 60000,
+	/** Raidillons : début, fin, dénivelé. Un replat les sépare, pour reprendre de l'élan. */
+	steps: [
+		[30, 360, 100],
+		[460, 800, 130],
+		[920, 1220, 110],
+		[1440, 1740, 135],
+		[1960, 2240, 150]
+	],
+	summit: 2240,
+	cable: 2440,
+	dock: 4700,
+	/** Dénivelés : tyrolienne, descente à skis, dernière pente jusqu'à la plaine. La somme vaut la montée. */
+	fall: 90,
+	skis: 4880,
+	slope: 5000,
+	bowl: 5950,
+	drop: 300,
+	fork: 6180,
+	ramp: 6320,
+	lip: 6620,
+	land: 6970,
+	rise: 80,
+	merge: 8050,
+	zone: 7600,
+	/** Dernière pente, et fin de la neige : on y quitte les skis. */
+	last: 8000,
+	thaw: 8400,
+	foot: 8900,
+	end: 9400,
+	/** Pente subie à skis, vitesse qui décide du tremplin, allure à pied. */
+	relief: 2.2,
+	launch: 310,
+	walk: 46
+};
+const SUMMIT = 625;
+export const TRAIL = { near: 6250, from: 6950, back: 6950 + ALP.end - 6 * Math.PI * WAVE };
+/** La plaine, prolongée à l'identique sous la montagne. */
+export const plainY = (x: number) => road(x > ALP.x - 3000 ? x - ALP.x + TRAIL.from : x);
+/** Effort en montée : un bon grimpeur perd peu d'élan. */
+const climbing: Partial<Record<VehicleId, number>> = { vtt: 0.75, route: 1, scoot: 1.25 };
+export const bonus = [
+	{ place: 'Piste haute', meet: 'Harfang' },
+	{ place: 'Grotte de glace', meet: 'Hermine' }
+] as const;
+const part = (u: number, from: number, to: number) => smooth((u - from) / (to - from));
+/** Altitude au-dessus de la plaine, sans le tremplin ni les bosses de la piste haute. */
+export function altitude(u: number) {
+	let h = 0;
+	for (const [from, to, rise] of ALP.steps) h += rise * part(u, from, to);
+	h -= ALP.fall * part(u, ALP.cable, ALP.dock) + ALP.drop * part(u, ALP.slope, ALP.bowl);
+	return h - (SUMMIT - ALP.fall - ALP.drop) * part(u, ALP.last, ALP.foot);
+}
+export const alpBase = (u: number) => plainY(ALP.x + u) - altitude(u);
+export function alpGround(u: number) {
+	const y = alpBase(u);
+	if (u > ALP.ramp && u <= ALP.lip) return y - ALP.rise * ((u - ALP.ramp) / (ALP.lip - ALP.ramp)) ** 2;
+	if (u > 7080 && u < 7500) return y - 11 * (1 - Math.cos(((u - 7080) / 210) * 2 * Math.PI));
+	return y;
+}
+export const cavernY = (u: number) =>
+	alpBase(u) + 130 * part(u, ALP.fork, ALP.fork + 440) * (1 - part(u, ALP.merge - 450, ALP.merge));
+/** Vide sous la tyrolienne, et crevasse. */
+export const alpVoid = (u: number) =>
+	(u > ALP.cable + 20 && u < ALP.dock - 20) || (u > ALP.lip && u < ALP.land);
+/** Hauteur du voyageur sur la montagne : sol, câble, saut par-dessus la crevasse ou grotte. */
+function alpLine(g: Game, u: number) {
+	if (u >= ALP.cable && u <= ALP.dock) {
+		const t = (u - ALP.cable) / (ALP.dock - ALP.cable);
+		const from = alpBase(ALP.cable);
+		return from + (alpBase(ALP.dock) - from) * t + 40 * Math.sin(Math.PI * t) * (1 - 0.35 * t);
+	}
+	if (g.cavern) return cavernY(u);
+	if (u > ALP.lip && u < ALP.land) {
+		const t = (u - ALP.lip) / (ALP.land - ALP.lip),
+			from = alpGround(ALP.lip);
+		return from + (alpGround(ALP.land) - from) * t - 62 * Math.sin(Math.PI * t);
+	}
+	return alpGround(u);
+}
+export const overCrevasse = (g: Game) =>
+	g.alp && !g.cavern && g.x - ALP.x > ALP.lip && g.x - ALP.x < ALP.land;
+/** Dans la montée : ni la route, ni le sommet. */
+export const onClimb = (g: Game) => g.alp && g.x - ALP.x < ALP.summit;
+/** À bout d'élan dans un raidillon, on met pied à terre et on pousse. */
+export const onFoot = (g: Game) =>
+	onClimb(g) && g.v < 64 && riderY(g, g.x - 8) - riderY(g, g.x + 8) > 3;
+export const groundY = (x: number) =>
+	x > ALP.x - 3000 ? alpGround(x - ALP.x) : road(x);
 export const depthAt = (path: PathIndex, local: number) => {
 	const s = shapes[path];
 	return s.depth * smooth((local - s.from) / s.ramp) * smooth((s.to - local) / s.ramp);
@@ -309,26 +428,21 @@ export const LAKE = { from: 2860, to: 3860, depth: 150, ramp: 400, level: 276 };
 export const inLake = (x: number) => x > LAKE.from && x < LAKE.to;
 export const bedY = (x: number) =>
 	groundY(x) + LAKE.depth * smooth((x - LAKE.from) / LAKE.ramp) * smooth((LAKE.to - x) / LAKE.ramp);
-// Tyrolienne du Port : ponton de `pier` à `from`, câble de `from` à `to` (abscisses locales).
-export const ZIP = { pier: 800, from: 980, to: 1600, lift: 70, rise: 60, push: 15, brake: 120, max: 330 };
-function zipLift(local: number) {
-	if (local <= ZIP.pier || local >= ZIP.to) return 0;
-	if (local < ZIP.from) return ZIP.lift * smooth((local - ZIP.pier) / (ZIP.from - ZIP.pier));
-	const t = (local - ZIP.from) / (ZIP.to - ZIP.from);
-	return Math.max(0, ZIP.lift * (1 - t) - 14 * Math.sin(Math.PI * t));
-}
+/** Tyrolienne : élan pris sur le câble, frein, vitesse de pointe. */
+export const ZIP = { rise: 55, push: 15, brake: 130, max: 330, slow: 110 };
 export function pathY(crossing: Crossing | undefined, path: PathIndex, x: number) {
 	if (crossing && path) return groundY(x) + depthAt(path, x - crossing.x);
-	return bedY(x) - (crossing?.paths[0].zip ? zipLift(x - crossing.x) : 0);
+	return bedY(x);
 }
 /** Surf : à partir de la vitesse `from`, chaque unité en plus prolonge la glisse de `stretch`. */
 const SURF = { from: 195, stretch: 3.5, max: 350, sink: 320, drag: 55 };
 export const surfing = (g: Game) => g.surfTo > 0 && g.lake && g.x < g.surfTo;
-/** Hauteur du cycliste : surface du lac en hoverboard, câble seulement si on y est monté. */
+/** Hauteur du cycliste : surface du lac en hoverboard, sentier ou montagne s'il y est. */
 export function riderY(g: Game, x: number) {
 	const c: Crossing | undefined = crossings[g.index];
+	if (g.alp) return alpLine(g, x - ALP.x);
 	if (g.path) return pathY(c, g.path, x);
-	const y = g.raised ? pathY(c, 0, x) : bedY(x);
+	const y = bedY(x);
 	if (!inLake(x)) return y;
 	if (g.vehicle === 'hover') return Math.min(y, LAKE.level);
 	if (g.vehicle === 'bear') return Math.min(y, LAKE.level + SWIM);
@@ -341,11 +455,17 @@ export const wetness = (g: Game) =>
 	g.path || g.vehicle === 'hover' || g.vehicle === 'bear' || !inLake(g.x)
 		? 0
 		: Math.max(0, Math.min(1, (riderY(g, g.x) - LAKE.level) / 70));
-export const onCable = (g: Game) => g.raised && g.x - crossings[g.index].x >= ZIP.from;
+export const onCable = (g: Game) =>
+	g.alp && g.x - ALP.x >= ALP.cable && g.x - ALP.x <= ALP.dock;
 const band = (x: number, from: number, to: number, ramp = 300) =>
 	smooth((x - from) / ramp) * smooth((to - x) / ramp);
 /** Météo en surface : vent de -1 (face) à 1 (dos), pluie et orage de 0 à 1. */
 export function weatherAt(x: number) {
+	// Le vent de la plaine pousse dans la montée, et se retrouve au pied de la descente.
+	if (x > ALP.x - 3000) {
+		const u = x - ALP.x;
+		return { wind: 1 - smooth((u - ALP.summit + 300) / 300) + smooth((u - ALP.thaw) / 400), rain: 0, storm: 0 };
+	}
 	return {
 		wind: band(x, 6504, 10004) + band(x, 12300, 15500) - band(x, 2960, 6400),
 		rain: band(x, 9900, 17400, 500),
@@ -383,7 +503,13 @@ export function createGame(friends = 0): Game {
 		animal: 'asleep',
 		hasKite: false,
 		hasJet: false,
-		raised: false,
+		alp: false,
+		pan: 0,
+		climb: false,
+		forked: false,
+		carried: '',
+		dive: false,
+		cavern: false,
 		lake: false,
 		surfTo: 0,
 		reach: 120,
@@ -422,6 +548,16 @@ export function createGame(friends = 0): Game {
 		over: false
 	};
 }
+/** Le panneau est en vue et le sentier peut encore être pris. L'ours est trop lourd pour la tyrolienne. */
+export const canClimb = (g: Game) =>
+	g.phase === 'ride' && !g.alp && !g.path && g.vehicle !== 'bear' && g.x > TRAIL.near && g.x < TRAIL.from;
+/** Choisit le sentier du panneau, ou y renonce. */
+export function chooseTrail(g: Game) {
+	if (canClimb(g)) g.climb = !g.climb;
+}
+/** L'entrée de la grotte approche : elle peut être choisie, comme une galerie. */
+export const canDive = (g: Game) =>
+	g.alp && g.phase === 'ride' && g.x - ALP.x > ALP.fork - 1000 && g.x - ALP.x < ALP.fork;
 /** Galerie que « Descendre » viserait, ou 0. */
 /** Un chemin choisi l'est pour de bon : en revenant, les autres galeries restent fermées. */
 const chosen = (g: Game, c: Crossing) => c.paths.some((p) => g.places.includes(p.place));
@@ -444,6 +580,10 @@ function canPick(g: Game, path: PathIndex) {
 }
 /** Réserve une galerie (la prochaine par défaut), ou annule la réservation. */
 export function choose(g: Game, path?: PathIndex) {
+	if (canDive(g)) {
+		g.dive = !g.dive;
+		return;
+	}
 	if (g.pick && path === undefined) g.pick = 0;
 	else {
 		const wanted = path ?? nextPath(g);
@@ -751,6 +891,55 @@ function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lif
 		}
 	}
 }
+/** Sentier et montagne : aucun croisement, aucune chute, et toujours une issue. */
+function stepAlp(g: Game, last: number) {
+	const u = g.x - ALP.x,
+		at = (mark: number) => last - ALP.x < mark && u >= mark;
+	if (at(ALP.steps[3][1])) g.events.push({ type: 'cloud' });
+	if (at(ALP.summit)) g.events.push({ type: 'summit' });
+	if (at(ALP.cable)) g.events.push({ type: 'zip' });
+	if (at(ALP.skis)) {
+		g.carried = g.previous = g.vehicle;
+		g.vehicle = 'ski';
+		g.changed = g.t;
+		g.events.push({ type: 'skis' });
+	}
+	if (at(ALP.fork - 900)) g.events.push({ type: 'grotto' });
+	if (at(ALP.fork)) {
+		g.cavern = g.dive || g.v < ALP.launch;
+		g.dive = false;
+		const { place } = bonus[g.cavern ? 1 : 0];
+		g.animal = 'asleep';
+		g.places.push(place);
+		g.events.push({ type: g.cavern ? 'cavern' : 'kicker' }, { type: 'place', place, vehicle: 'ski' });
+	}
+	const { meet } = bonus[g.cavern ? 1 : 0];
+	if (u >= ALP.zone && u < ALP.zone + 100) g.animal = g.v > defaults.calm ? 'alert' : 'asleep';
+	if (at(ALP.zone + 100)) {
+		g.animal = g.v > defaults.calm ? 'fled' : 'met';
+		if (g.animal === 'met') g.meets.push(meet);
+		g.events.push({ type: g.animal, meet });
+	}
+	// La neige s'arrête : on quitte les skis, le véhicule redescend du dos.
+	if (at(ALP.thaw) && g.carried) {
+		g.previous = g.vehicle;
+		g.vehicle = g.carried;
+		g.carried = '';
+		g.changed = g.t;
+		g.events.push({ type: 'home' });
+	}
+	if (u >= ALP.end) {
+		shift(g, g.x - ALP.x - ALP.end + TRAIL.back);
+		g.alp = g.climb = g.cavern = false;
+		g.reach = Math.max(g.reach, g.x);
+		g.animal = 'asleep';
+	}
+}
+/** Change d'abscisse sans que l'image saute : le décor suit `x + pan`. */
+function shift(g: Game, x: number) {
+	g.pan += g.x - x;
+	g.x = x;
+}
 /** Freiner l'emporte sur accélérer ; sans action, on revient à l'allure normale. */
 /**
  * Demi-tour : propre au monocycle, quand il veut. Seule limite, `floor` : l'endroit où il a été
@@ -787,12 +976,12 @@ export function step(
 	if (backward) braking = pushing = false;
 	const last = g.x,
 		heading = g.v < 0,
-		before = Math.max(g.x, g.reach),
+		before = Math.max(g.alp ? 0 : g.x, g.reach),
 		weather = weatherAt(g.x),
 		wet = wetness(g),
 		cable = onCable(g),
 		open = sheltered(g) || wet > 0.5 ? 0 : 1;
-	announce(g);
+	if (!g.alp) announce(g);
 	const wind = weather.wind * open,
 		// En rythme, on ne garde pas la touche : l'appui réussi vaut accélération jusqu'au suivant.
 		sprint = !braking && (pushing || (g.vehicle === 'bear' && g.t - g.triedAt < BEAT.rest));
@@ -805,6 +994,9 @@ export function step(
 	g.boost = Math.max(0, g.boost - dt * 45);
 	const pulled = g.kiteOpen;
 	g.surge = Math.max(0, g.surge - dt);
+	// À skis, la pente fait tout ; dans la montée, chacun grimpe à sa façon.
+	const ascent = onClimb(g) ? (climbing[g.vehicle] ?? 1) : 0;
+	const relief = Math.max(0.2, 1 + (g.vehicle === 'ski' ? ALP.relief : ascent ? 1.4 * ascent : k.relief) * slope);
 	const gust = 1 + Math.max(0, wind) * 0.2 - head * (sprint ? 1 : 0.5);
 	let target =
 		k.cruise *
@@ -812,20 +1004,22 @@ export function step(
 			(1 + g.drive * BEAT.top) *
 			(1 - 0.4 * wet) *
 			gust *
-			(1 + k.relief * slope) *
-			(pulled ? k.pull : 1) +
+			relief *
+			(pulled ? (ascent ? 1.2 : k.pull) : 1) +
 		g.boost;
 	let gain = (sprint ? k.push * v.push : k.accel) * (1 - head) * (1 + g.drive * 2);
 	if (g.surge > 0) {
 		target = Math.max(target, g.surgeV);
 		gain = 320;
-	} else if (pulled) gain = 220;
+	} else if (pulled) gain = ascent ? 130 : 220;
 	if (g.vehicle === 'bear' && g.lake) target *= 0.75;
+	if (ascent) target = Math.max(ALP.walk, target);
 	// Devant le panneau, le monocycle s'arrête vraiment. Une fois lu, freiner ne fait plus que ralentir :
 	// on ne peut pas y rester bloqué.
 	const atSign =
 		g.vehicle === 'mono' && wet > 0.5 && Math.abs(g.x - SIGN.x) < SIGN.near && g.reading < SIGN.pause;
-	if (braking) target = atSign ? 0 : k.slow;
+	if (braking) target = atSign ? 0 : cable ? ZIP.slow : k.slow;
+	if (braking && ascent) target = Math.min(target, ALP.walk + 10);
 	if (backward) {
 		// Au retour, même allure qu'à l'aller : pente et vent jouent dans l'autre sens. Dans la clairière,
 		// il ralentit de lui-même, juste assez pour ne réveiller personne.
@@ -842,10 +1036,12 @@ export function step(
 			: k.coast + 200 * wet;
 	// En rythme, l'ours garde la vitesse acquise : la fin du vent ou une bosse ne la lui reprend pas.
 	if (!braking && galloping(g) && g.t - g.triedAt < BEAT.rest) loss *= 1 - 0.95 * g.drive;
+	// L'élan se perd vite dans un raidillon : c'est le replat qui permet de le reprendre.
+	if (ascent && slope < 0) loss += 330 * ascent * -slope;
 	if (cable && !braking) {
-		target = Math.max(g.v, ZIP.max);
+		target = ZIP.max;
 		gain = ZIP.rise + (sprint ? ZIP.push : 0);
-	} else if (cable) loss = ZIP.brake * (1 - 0.3 * weather.rain);
+	} else if (cable) loss = ZIP.brake;
 	// Sur l'eau, l'élan ne peut que se perdre ; freiner fait couler tout de suite.
 	const surfs = surfing(g);
 	if (surfs && braking) g.surfTo = g.x;
@@ -857,6 +1053,20 @@ export function step(
 	g.x += g.v * dt;
 	g.spin += g.v * dt;
 	advanceStride(g, dt, braking);
+	if (g.alp) {
+		stepAlp(g, last);
+		return;
+	}
+	if (!g.forked && g.x > TRAIL.near && canClimb(g)) {
+		g.forked = true;
+		g.events.push({ type: 'fork' });
+	}
+	if (g.climb && last < TRAIL.from && g.x >= TRAIL.from) {
+		g.alp = true;
+		shift(g, g.x - TRAIL.from + ALP.x);
+		g.events.push({ type: 'trail' });
+		return;
+	}
 	// Dans la clairière, la limite est le fond du bois.
 	if (g.v < 0 && g.x < g.floor) {
 		g.x = g.floor;
@@ -982,12 +1192,6 @@ export function step(
 			}
 	const data = c.paths[g.path],
 		s = shapeOf(c, g.path);
-	if (data.zip && g.vehicle !== 'bear' && at(ZIP.pier)) g.raised = true;
-	if (g.raised && at(ZIP.from)) g.events.push({ type: 'zip' });
-	if (g.raised && at(ZIP.to)) {
-		g.raised = false;
-		g.v = Math.min(g.v, 300);
-	}
 	if (data.hazard && at(s.hazard)) {
 		const now = vehicles[g.vehicle];
 		if (now.good.includes(data.hazard)) {

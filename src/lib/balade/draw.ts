@@ -4,6 +4,7 @@
  * lumière suit l'avancée du voyage et non le thème du site.
  */
 import {
+	ALP,
 	CHARGE,
 	CAMP,
 	CLIFF,
@@ -17,7 +18,11 @@ import {
 	SHOW,
 	SIGN,
 	WORD,
-	ZIP,
+	TRAIL,
+	alpBase,
+	alpGround,
+	altitude,
+	plainY,
 	bedY,
 	createGame,
 	crossings,
@@ -27,7 +32,10 @@ import {
 	groundY,
 	groveSpot,
 	inLake,
+	cavernY,
 	onCable,
+	onFoot,
+	overCrevasse,
 	owns,
 	pathY,
 	riderY,
@@ -136,11 +144,34 @@ const wheelbase: Record<VehicleId, number> = {
 	route: 40,
 	scoot: 42,
 	jet: 0,
+	ski: 0,
 	bear: 110
 };
 
 /** Amorce d'une galerie, seule partie visible du dehors ; elle se fond dans la terre à partir de `fade`. */
 const MOUTH = { length: 300, fade: 0.55 };
+
+/** Enfoncement dans la neige : un pneu large porte mieux qu'un pneu fin ; les skis glissent dessus. */
+const sinks: Partial<Record<VehicleId, number>> = { vtt: 4, route: 7, scoot: 5 };
+const WHITE = '#f3f7fa';
+/** Enneigement, de 0 à 1. Le versant de la descente, à l'ombre, garde sa neige plus bas. */
+const snowOn = (u: number) =>
+	u < ALP.cable
+		? smooth((altitude(u) - 330) / 130)
+		: 1 - smooth((u - ALP.thaw + 260) / 300);
+const snowAt = (g: Game) => (g.alp ? snowOn(g.x - ALP.x) : 0);
+/** Paliers du sol, par altitude : terre, forêt, roche, neige. */
+const strata = [
+	[0, '#8a7468'],
+	[0.22, '#7d6d5c'],
+	[0.45, '#6f6a66'],
+	[0.62, '#858b97'],
+	[1, '#9aa3b2']
+] as const;
+
+/** Vue de la plaine, la montagne redescend entre ces abscisses ; `TINT` : longueur du fondu de teinte. */
+const HILL = { from: 880, to: 1900 };
+const TINT = 620;
 
 /** Rend null si le navigateur ne fournit pas de contexte 2D. */
 export function createRenderer(canvas: HTMLCanvasElement) {
@@ -171,6 +202,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	/** Rafales en cours, nées au hasard là où souffle le vent. */
 	let gusts: Gust[] = [];
 	let gustAt = 0;
+	let panned = 0;
 	/** Intérieur des galeries, par lieu : de 0 (caché) à 1 (révélé). Absent vaut 0. */
 	let opened = new Map<string, number>();
 
@@ -428,6 +460,43 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				if (!cheering) line([body(-9, hip - 10), body(4, hip - 17), body(16, hip - 11)], 3.5, col.rider);
 				head(...body(6, hip - 27));
 			}
+		} else if (kind === 'ski') {
+			line(
+				[
+					[-30, -2],
+					[24, -2],
+					[33, -8]
+				],
+				3.5,
+				'#d0475a'
+			);
+			const tuck = Math.max(0, crouch);
+			const hip = -28 + tuck * 8;
+			const plant = withRider && crouch < 0.2 ? Math.sin(spin / 45) : 0;
+			if (withRider) {
+				leg(-5, hip, 0, -5, 13, 13);
+				leg(-5, hip, -5, -5, 13, 13);
+				const body = bend(-5, hip),
+					neck = body(3 + tuck * 13, hip - 19 + tuck * 13);
+				shoulder = neck;
+				line([[-5, hip], neck], 3.5, col.rider);
+				if (!cheering) {
+					const hand: Point = [neck[0] + 9 + plant * 5, neck[1] + 12 - tuck * 6];
+					line([neck, hand], 3.5, col.rider);
+					// Bâtons : plantés debout, couchés sous le bras en schuss.
+					line([hand, [hand[0] - 10 - tuck * 24, Math.min(-1, hand[1] + 24 - tuck * 18)]], 1.8, col.bike);
+				}
+				head(neck[0] + 4 + tuck * 4, neck[1] - 9 + tuck * 4);
+			} else
+				for (const x of [-8, 6])
+					line(
+						[
+							[x, -2],
+							[x + 8, -40]
+						],
+						1.8,
+						col.bike
+					);
 		} else if (kind === 'scoot') {
 			const kick = Math.sin(spin / 40);
 			disc(-21, -6, 6, col.bike);
@@ -773,7 +842,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			Renard: '#d0743c',
 			Loutre: '#6b4b3a',
 			Cerf: '#9a6b42',
-			Chat: '#e0b88a'
+			Chat: '#e0b88a',
+			Harfang: '#dfe6ee',
+			Hermine: '#efe6da'
 		};
 		if (state === 'fled') ctx.translate(Math.min(1, t) * 190, -Math.min(1, t) * 25);
 		if (name === 'Lucioles') {
@@ -944,15 +1015,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		};
 		if (p.place === 'Port') {
 			const g = (l: number) => groundY(c.x + l),
-				foot = (l: number) => pathY(c, 0, c.x + l),
 				sea: Point[] = [],
-				deck: Point[] = [],
-				rope: Point[] = [];
-			for (let l = ZIP.from + 10; l <= ZIP.to - 30; l += 15) sea.push([c.x + l, g(l) - 4]);
-			for (let l = ZIP.pier; l <= ZIP.from; l += 15) deck.push([c.x + l, foot(l)]);
-			for (let l = ZIP.from; l <= ZIP.to; l += 15) rope.push([c.x + l, foot(l) - 90]);
-			for (const l of [1060, 1190, 1480])
-				placed(c.x + l, g(l) - 4, () => {
+				deck: Point[] = [];
+			for (let l = 840; l <= 1640; l += 15) sea.push([c.x + l, g(l) - 10]);
+			for (let l = 800; l <= 1680; l += 15) deck.push([c.x + l, g(l) - 3]);
+			for (const l of [960, 1090, 1480])
+				placed(c.x + l, g(l) - 12, () => {
 					poly(
 						[
 							[0, -8],
@@ -972,34 +1040,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					);
 				});
 			line(sea, 12, '#3fa7d6');
-			for (let l = ZIP.pier + 30; l <= ZIP.from; l += 30)
+			for (let l = 830; l <= 1660; l += 46)
 				line(
 					[
-						[c.x + l, foot(l)],
-						[c.x + l, g(l)]
+						[c.x + l, g(l) - 2],
+						[c.x + l, g(l) - 14]
 					],
 					4,
 					'#6b5250'
 				);
-			line(deck, 5, '#a8743c');
-			for (const l of [ZIP.from, ZIP.to])
-				line(
-					[
-						[c.x + l, foot(l) - 96],
-						[c.x + l, g(l)]
-					],
-					6,
-					'#6b5250'
-				);
-			line(
-				[
-					[c.x + 1430, foot(1430) + 4],
-					[c.x + 1430, g(1430)]
-				],
-				5,
-				'#6b5250'
-			);
-			line(rope, 2, col.road);
+			line(deck, 6, '#a8743c');
 		}
 		if (p.place === 'Racines géantes')
 			each(720, 1300, 60, (l) =>
@@ -1076,9 +1126,13 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		// La nuit tombe jusqu'à la falaise ; l'aube se lève pendant l'envol.
 		// Dans la clairière, il fait toujours nuit.
+		// Sur la montagne, l'heure avance comme si l'on restait sur la plaine.
+		const when = game.alp
+			? TRAIL.from + ((TRAIL.back - TRAIL.from) * (game.x - ALP.x)) / ALP.end
+			: game.x;
 		const dusk = game.grove
 			? 1
-			: smooth((game.x / CLIFF - 0.42) / 0.48) * (1 - 0.3 * smooth((game.x - CLIFF - 300) / 2300));
+			: smooth((when / CLIFF - 0.42) / 0.48) * (1 - 0.3 * smooth((when - CLIFF - 300) / 2300));
 		col = blend(dusk);
 		const scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560),
 			ahead = w / scale;
@@ -1090,13 +1144,19 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			framing = Math.min(h * 0.5 - 265 * scale, h - 92 - 460 * scale),
 			// En l'air, la caméra monte juste assez pour garder la tête à l'écran.
 			tall = game.vehicle === 'bear' ? 150 : 85,
-			oy = airborneOrShore() ? Math.max(framing, 26 - (game.y - tall) * scale) : framing;
+			// Sentier et montagne : la caméra suit le relief, un peu en avance pour laisser voir la suite.
+			sunk = cameraSink(),
+			lowered = framing - sunk * scale,
+			oy = airborneOrShore() ? Math.max(lowered, 26 - (game.y - tall) * scale) : lowered;
 		view = { scale, cam, oy };
 		// Vitesse ressentie : la caméra prend de l'avance (sauf en mouvement réduit).
 		const fast = Math.max(0, Math.min(1, (game.v / defaults.cruise - 1.1) / 0.8));
 		rush += ((reduced ? 0 : fast) - rush) * 0.04;
 		const still = reduced ? 0 : 1,
-			horizon = oy + 265 * scale;
+			// Vues d'en haut, les collines s'abaissent un peu.
+			horizon = oy + (265 + sunk - sunk * 0.16) * scale,
+			height = game.alp ? altitude(game.x - ALP.x) : 0,
+			above = smooth((height - 300) / 150);
 		const sky = ctx.createLinearGradient(0, 0, 0, horizon);
 		sky.addColorStop(0, col.top);
 		sky.addColorStop(1, col.low);
@@ -1153,9 +1213,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			);
 			ctx.globalAlpha = 1;
 		}
-		ridge(horizon, 190 * scale, 130 * scale, cam * 0.08 * still, col.far, w, h);
-		ridge(horizon, 110 * scale, 210 * scale, cam * 0.18 * still, col.mid, w, h);
-		ridge(horizon, 60 * scale, 170 * scale, cam * 0.35 * still, col.near, w, h);
+		ridge(horizon, 190 * scale, 130 * scale, (cam + game.pan) * 0.08 * still, col.far, w, h);
+		ridge(horizon, 110 * scale, 210 * scale, (cam + game.pan) * 0.18 * still, col.mid, w, h);
+		ridge(horizon, 60 * scale, 170 * scale, (cam + game.pan) * 0.35 * still, col.near, w, h);
+		if (above > 0) cloudSea(w, h, horizon, (cam + game.pan) * still, above);
 		if (game.phase === 'shore') fireworks(w, horizon, still);
 
 		// L'impact secoue le paysage un court instant.
@@ -1167,8 +1228,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			right = cam + ahead + 40,
 			bottom = (h - oy) / scale + 10,
 			surface: Point[] = [];
-		for (let x = left; x <= right; x += 12) surface.push([x, x > CLIFF && x < FAR ? bottom + 60 : bedY(x)]);
+		// Sous la montagne, la plaine continue à l'identique.
+		for (let x = left; x <= right; x += 12)
+			surface.push([x, x > CLIFF && x < FAR ? bottom + 60 : game.alp ? plainY(x) : bedY(x)]);
 		crossings.forEach((c) => decorSurface(c));
+		mountain(left, right, bottom, dusk);
 		if (game.grove) groveBack(left, right, still);
 		else if (right > GROVE.door - 120 && left < GROVE.door + 120)
 			hollowTree(GROVE.door, smooth((0.2 - facing) / 0.9));
@@ -1225,7 +1289,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			})
 		);
 		ctx.restore();
+		// Vue d'en haut, la route de la plaine s'efface : il n'y en a qu'une sous les roues.
+		ctx.globalAlpha = 1 - 0.75 * smooth((height - 60) / 110);
 		line(surface, 4, col.road);
+		ctx.globalAlpha = 1;
+		if (game.alp) alpine(left, right, bottom, still, above);
 		if (right > CLIFF - 400) {
 			if (game.phase === 'camp')
 				placed(CLIFF - 215, groundY(CLIFF - 215) - 2, () => {
@@ -1368,6 +1436,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			y = airborne ? game.y : riderY(game, game.x),
 			slope = airborne || cable ? 0 : Math.atan((riderY(game, game.x + 14) - riderY(game, game.x - 14)) / 28);
 		lakeBed(left, right, still);
+		fork(left, right);
+		const hopping = overCrevasse(game),
+			foot = onFoot(game);
 		const tilt = game.vehicle === 'hover' ? slope * 0.35 : game.vehicle === 'jet' ? 0 : slope;
 		const since = game.t - game.changed,
 			leap = game.t - game.jumped;
@@ -1391,7 +1462,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const wanted = game.stopped ? 0.3 : rush * 0.1 + effort * 0.08 - braked * 0.16;
 		// Très léger tassement : la roue avant s'enfonce au freinage, l'arrière à l'accélération. L'autre
 		// reste posée, et l'enfoncement ne dépasse pas l'épaisseur du trait de route (4).
-		const rolling = game.phase === 'ride' && !game.stopped && wet < 0.2 && !surfing(game);
+		const rolling = game.phase === 'ride' && !game.stopped && !hopping && wet < 0.2 && !surfing(game);
 		const sink = rolling ? braked * 1.4 - effort * 0.6 : 0;
 		const base = wheelbase[game.vehicle];
 		const pitch = base ? Math.asin(sink / base) : 0;
@@ -1428,6 +1499,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				? smooth((game.x - LAKE.from - 55) / 80) * (1 - smooth((game.x - game.surfTo) / 140))
 				: 0;
 		hop -= afloat * 8;
+		const depth = cable || game.cavern ? 0 : (sinks[game.vehicle] ?? 0) * snowAt(game);
+		hop -= depth;
 		if (game.kiteOpen && still) hop += 4 + Math.sin(game.t * 6) * 4;
 		if (game.stopped && game.stopKind === 'foudre') col = { ...col, rider: '#85858f', helmet: '#5d5d68' };
 		placed(
@@ -1441,6 +1514,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				const proud = game.vehicle === 'route' ? -0.75 : game.vehicle === 'jet' ? 0 : -0.4;
 				lean = game.phase === 'shore' ? proud : wet > 0.2 ? 0 : wanted;
 				if (cable) hanging(game.vehicle, still ? game.t : 0);
+				else if (foot) pushed(game.vehicle, still ? game.t : 0);
 				else {
 					ctx.save();
 					ctx.translate(pivot, base ? 0 : Math.abs(sink));
@@ -1454,9 +1528,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						still ? game.t : 0,
 						wet > 0.2 || game.phase === 'shore'
 							? 0
-							: Math.max(braked, rush, effort * 0.5, slope > 0.2 ? 0.8 : 0)
+							: game.vehicle === 'ski'
+								? effort
+								: Math.max(braked, rush, effort * 0.5, slope > 0.2 ? 0.8 : 0)
 					);
 					ctx.restore();
+					if (game.carried) onBack(game.carried);
 				}
 				// Posés sur la tête telle qu'elle vient d'être dessinée : ils oscillent avec elle.
 				const mask = face;
@@ -1530,6 +1607,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						? -0.3 + ((game.x - EDGE) / (LANDING - EDGE)) * 0.6 + game.vy * 0.18
 						: tilt
 		);
+		if (depth > 0.2 && !foot) powder(depth);
+		if (game.alp) wisps(left, right, still);
 		if (game.phase === 'swim') mist(left, right, bottom, still, 0.45);
 		if (game.hasJet && !airborne) placed(game.x - 13, y - hop - 42, foldedJet, -0.2);
 		water(left, right, still);
@@ -1606,7 +1685,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			}
 			ctx.globalAlpha = 1;
 		}
-		blow(weather.wind, ahead, still === 1 && !under);
+		blow(weather.wind, ahead, still === 1 && !under && (!game.alp || height < 120));
 
 		// Objets encore hors de l'écran : icônes au bord droit, pour choisir en connaissance de cause.
 		if (
@@ -1661,7 +1740,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		}
 		if (running && rush > 0.1)
 			for (let i = 0; i < 7; i += 1) {
-				const lx = game.x - 34 - ((i * 53 + game.x * 1.4) % 150),
+				const lx = game.x - 34 - ((i * 53 + (game.x + game.pan) * 1.4) % 150),
 					ly = y - 12 - ((i * 29) % 62);
 				ctx.globalAlpha = rush * 0.7;
 				line(
@@ -1676,7 +1755,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			}
 		// Poussière au ras des roues, au sol et à sec : à l'accélération, et au freinage tant qu'il ralentit.
 		const grounded =
-			game.phase === 'ride' && !cable && wet < 0.2 && game.vehicle !== 'hover' && !surfing(game);
+			game.phase === 'ride' && !cable && !hopping && wet < 0.2 && game.vehicle !== 'hover' && !surfing(game);
 		const skid = braked * smooth((game.v - 72) / 90);
 		const dust = Math.max(effort, skid);
 		if (running && still && dust > 0.05 && grounded && !game.stopped) {
@@ -1685,7 +1764,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				const f = (game.t * 2.4 + i / 4) % 1;
 				ctx.globalAlpha = dust * (0.5 + skid * 0.2) * (1 - f);
 				const dx = game.x - rear - f * 34;
-				disc(dx, riderY(game, dx) - 5 - f * 10 - (i % 2) * 3, 2 + f * (3.5 + skid * 2), col.road);
+				disc(dx, riderY(game, dx) - 5 - f * 10 - (i % 2) * 3, 2 + f * (3.5 + skid * 2), snowAt(game) > 0.5 ? '#ffffff' : col.road);
 			}
 			ctx.globalAlpha = 1;
 		}
@@ -1821,13 +1900,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				leaf: Math.random() < 0.45
 			});
 		}
+		// Au passage de la plaine à la montagne, elles suivent le décor.
+		for (const g of gusts) g.x += panned - game.pan;
+		panned = game.pan;
 		gusts = gusts.filter((g) => now >= g.at && now - g.at < g.life);
 		if (!visible) return;
 		for (const g of gusts) drawGust(g, (now - g.at) / g.life);
 	}
 	/** `f` : avancée de la rafale, de 0 à 1. La tête file devant, la queue la rattrape. */
 	function drawGust(g: Gust, f: number) {
-		const y = groundY(g.x) - g.up,
+		const y = plainY(g.x) + cameraSink() - g.up,
 			drift = f * 130,
 			loop = g.curl ? 0.62 : 1;
 		const at = (u: number): Point => {
@@ -1910,6 +1992,487 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				lit ? '#f2b45a' : '#98929a'
 			);
 		});
+	}
+	/** Décalage vertical de la caméra par rapport à la route ; nul aux deux raccords avec la plaine. */
+	function cameraSink() {
+		if (!game.alp) return 0;
+		const here = (u: number) => {
+			const level = game.cavern
+				? cavernY(u)
+				: onCable(game)
+					? riderY(game, ALP.x + Math.min(u, ALP.dock))
+					: alpBase(u);
+			return level - plainY(ALP.x + u);
+		};
+		const u = game.x - ALP.x,
+			now = here(u),
+			lead = smooth(u / 400) * (1 - smooth((u - ALP.foot) / 300));
+		return now + Math.max(-60, Math.min(60, here(u + 230) - now)) * lead;
+	}
+	/** Mer de nuages derrière la montagne : elle monte et se referme quand on passe au-dessus. */
+	function cloudSea(w: number, h: number, horizon: number, shift: number, above: number) {
+		for (const [drop, rate, color] of [
+			[0, 0.1, '#d3e0e8'],
+			[50, 0.22, '#e2ebf0'],
+			[110, 0.4, '#eff4f7']
+		] as const) {
+			const step = 92,
+				move = (((shift * rate) % step) + step) % step,
+				first = Math.floor((shift * rate) / step),
+				top = horizon + drop + (1 - above) * 260;
+			ctx.beginPath();
+			ctx.rect(0, top, w, h);
+			for (let i = -1; i * step < w + 2 * step; i += 1) {
+				const size = 40 + (((((first + i) * 37) % 23) + 23) % 23);
+				ctx.moveTo(i * step - move + size, top);
+				ctx.arc(i * step - move, top, size, 0, 7);
+			}
+			ctx.globalAlpha = Math.min(1, above * 1.6);
+			ctx.fillStyle = color;
+			ctx.fill();
+		}
+		ctx.globalAlpha = 1;
+	}
+	/**
+	 * La montagne, derrière la route. Vue de la plaine, c'est une colline pleine, teintée comme les autres au
+	 * loin, qui redescend derrière son premier replat. En s'y engageant, la teinte recule et le flanc
+	 * continue de monter. Même dessin avant et après l'entrée : le passage ne se voit pas.
+	 */
+	function mountain(left: number, right: number, bottom: number, dusk: number) {
+		// Au retour, elle est loin derrière : `pan` garde la trace du détour.
+		if (!game.alp && game.pan) return;
+		const dx = game.alp ? 0 : TRAIL.from - ALP.x,
+			from = left - dx - ALP.x,
+			to = Math.min(right - dx - ALP.x, ALP.end),
+			u = game.alp ? Math.max(0, game.x - ALP.x) : 0,
+			grown = smooth(u / 320);
+		if (to < -20 || (!game.alp && from > HILL.to)) return;
+		ctx.save();
+		ctx.translate(dx, 0);
+		massif(from, to, bottom, {
+			grown,
+			tint: 180 + u * 3,
+			tone: mix('#5a9f8b', '#0a2038', dusk)
+		});
+		ctx.restore();
+	}
+	/** Flanc vu de la plaine : il redescend, tant qu'on n'a pas commencé à monter. */
+	function slopeAt(u: number, grown: number) {
+		if (u <= HILL.from || grown >= 1) return alpGround(u);
+		const low = altitude(HILL.from) * (1 - smooth((u - HILL.from) / (HILL.to - HILL.from)));
+		return plainY(ALP.x + u) - (low + (altitude(u) - low) * grown);
+	}
+	/** Roche, couverture du sol et sapins, de `from` à `to` en abscisses locales. */
+	function massif(from: number, to: number, bottom: number, far: { grown: number; tint: number; tone: string }) {
+		firs(from, to, far);
+		// Profil découpé aux bords exacts des vides ; le fond de la crevasse est le sol de la grotte.
+		const marks = [0, ALP.cable + 20, ALP.dock - 20, ALP.lip, ALP.land, ALP.foot];
+		const body = ctx.createLinearGradient(0, 265, 0, 265 - 640);
+		for (const [at, tone] of strata) body.addColorStop(at, at ? tone : col.ground);
+		marks.slice(0, -1).forEach((start, k) => {
+			const end = marks[k + 1];
+			if (k === 1 || end < from || start > to) return;
+			const top: Point[] = [];
+			const height = (u: number) => (k === 3 ? cavernY(u) : k ? alpGround(u) : slopeAt(u, far.grown));
+			const first = Math.max(start, Math.floor(from / 10) * 10);
+			for (let u = first; u < Math.min(end, to + 10); u += 10) top.push([ALP.x + u, height(u)]);
+			if (end <= to + 10) top.push([ALP.x + end, height(end - 0.01)]);
+			if (top.length < 2) return;
+			// Le sol de la crevasse déborde un peu sous ses voisins : sinon une couture se voit.
+			const lap = k === 3 ? 2 : 0;
+			const flank: Point[] = [
+				[top[0][0] - lap, top[0][1]],
+				...top,
+				[top[top.length - 1][0] + lap, top[top.length - 1][1]],
+				[top[top.length - 1][0] + lap, bottom + 60],
+				[top[0][0] - lap, bottom + 60]
+			];
+			poly(flank, body);
+			// Couverture : herbe, terre de forêt, éboulis, puis neige, d'un palier à l'autre.
+			const cover = ctx.createLinearGradient(top[0][0], 0, top[top.length - 1][0], 0);
+			for (let i = 0; i <= 24; i += 1) {
+				const x = top[0][0] + ((top[top.length - 1][0] - top[0][0]) * i) / 24;
+				cover.addColorStop(i / 24, coverAt(x - ALP.x));
+			}
+			// Au fond de la crevasse, la neige s'amincit contre les parois.
+			const taper = (u: number) => (k === 3 ? smooth((u - start) / 60) * smooth((end - u) / 60) : 1);
+			poly([...top, ...top.map(([x, y]): Point => [x, y + thickness(x - ALP.x) * taper(x - ALP.x)]).reverse()], cover);
+			line(top, 4, col.road);
+			if (k === 0 && far.tint < to) {
+				// Au loin, tout prend la teinte des collines ; le tracé du sentier reste deviné.
+				const veil = (strength: number) => {
+					const g = ctx.createLinearGradient(ALP.x + far.tint, 0, ALP.x + far.tint + TINT, 0);
+					for (let i = 0; i <= 8; i += 1)
+						g.addColorStop(i / 8, far.tone.replace(')', ` / ${(strength * smooth(i / 8)).toFixed(3)})`));
+					return g;
+				};
+				poly(flank, veil(1));
+				line(top, 5, veil(1));
+			}
+			if (k === 0 && first <= 700 && (game.climb || game.alp)) {
+				const lit = ctx.createLinearGradient(ALP.x + 250, 0, ALP.x + 700, 0);
+				lit.addColorStop(0, '#f2b45a');
+				lit.addColorStop(1, 'rgb(242 180 90 / 0)');
+				line(
+					top.filter(([x]) => x < ALP.x + 720),
+					5,
+					lit
+				);
+			}
+			// Parois : celles du vide descendent hors de vue, celles de la crevasse jusqu'à son sol.
+			const wall = (u: number, side: number) => {
+				const x = ALP.x + u,
+					deep = u === ALP.lip || u === ALP.land ? cavernY(u) : bottom + 60;
+				line(
+					[
+						[x, alpGround(u + side * 0.01)],
+						[x, deep]
+					],
+					4,
+					col.road
+				);
+			};
+			if ((k === 0 || k === 2) && end < to + 10) wall(end, -1);
+			if ((k === 2 || k === 4) && start > from - 10) wall(start, 1);
+		});
+	}
+	const thickness = (u: number) =>
+		Math.max(0, (9 + 15 * snowOn(u) + 4 * Math.sin((ALP.x + u) / 37)) * smooth(altitude(u) / 12));
+	/** Couleur de la couverture : le palier d'altitude, puis la neige par-dessus. */
+	function coverAt(u: number) {
+		const h = altitude(u),
+			tones = [
+				[0, '#6b9a80'],
+				[170, '#55806a'],
+				[300, '#7a7568'],
+				[420, '#8d929c']
+			] as const;
+		let k = 0;
+		while (k < tones.length - 2 && h > tones[k + 1][0]) k += 1;
+		const [low, a] = tones[k],
+			[high, b] = tones[k + 1];
+		const t = Math.max(0, Math.min(1, (h - low) / (high - low)));
+		const base = rgb(a).map((n, i) => n + (rgb(b)[i] - n) * t);
+		return `rgb(${base.map((n, i) => Math.round(n + (rgb(WHITE)[i] - n) * snowOn(u))).join(' ')})`;
+	}
+	/** Panneau du sentier : une flèche vers la route, une vers le haut, ornée d'un flocon. */
+	function fork(left: number, right: number) {
+		const x = (game.alp ? ALP.x : TRAIL.from) - 60,
+			chosen = game.climb || game.alp;
+		if (right < x - 100 || left > x + 100) return;
+		placed(x, plainY(x) - 2, () => {
+			line(
+				[
+					[0, 2],
+					[0, -86]
+				],
+				5,
+				'#5d4030'
+			);
+			placed(
+				2,
+				-72,
+				() => {
+					poly(
+						[
+							[-8, -11],
+							[46, -11],
+							[60, 0],
+							[46, 11],
+							[-8, 11]
+						],
+						chosen ? '#f2b45a' : '#b0563f'
+					);
+					for (let i = 0; i < 3; i += 1) {
+						const a = (i * Math.PI) / 3;
+						line(
+							[
+								[20 - Math.cos(a) * 7.5, -Math.sin(a) * 7.5],
+								[20 + Math.cos(a) * 7.5, Math.sin(a) * 7.5]
+							],
+							2,
+							'#ffffff'
+						);
+					}
+				},
+				-0.42
+			);
+			poly(
+				[
+					[-6, -50],
+					[40, -50],
+					[53, -40],
+					[40, -30],
+					[-6, -30]
+				],
+				chosen ? '#b0563f' : '#8a5a40'
+			);
+		});
+	}
+	/** Devant la montagne : grotte, câble, drapeau, skis, animaux et nuages. */
+	function alpine(left: number, right: number, bottom: number, still: number, above: number) {
+		// D'en haut, la plaine se perd sous les nuages.
+		if (above > 0) {
+			const top: Point[] = [];
+			for (let x = left; x <= right + 12; x += 12)
+				top.push([x, plainY(x) - 96 - 13 * Math.sin(x / 61) - 9 * Math.sin(x / 23)]);
+			const veil = ctx.createLinearGradient(0, 265 - 72, 0, 265 + 40);
+			veil.addColorStop(0, 'rgb(234 241 245 / 0)');
+			veil.addColorStop(1, '#eaf1f5');
+			ctx.globalAlpha = above;
+			poly([...top, [right + 12, bottom + 60], [left, bottom + 60]], veil);
+			ctx.globalAlpha = 1;
+		}
+		cavern(left, right, still);
+		const a = ALP.x + ALP.cable,
+			b = ALP.x + ALP.dock;
+		if (right > a - 60 && left < b + 60) {
+			const rope: Point[] = [];
+			const high = alpBase(ALP.cable),
+				low = alpBase(ALP.dock);
+			for (let i = 0; i <= 60; i += 1) {
+				const t = i / 60;
+				rope.push([a + (b - a) * t, high + (low - high) * t + 40 * Math.sin(Math.PI * t) * (1 - 0.35 * t) - 92]);
+			}
+			for (const x of [a, b])
+				line(
+					[
+						[x, groundY(x) - 98],
+						[x, groundY(x)]
+					],
+					7,
+					'#6b5250'
+				);
+			line(rope, 2.5, col.road);
+		}
+		// Drapeau du sommet.
+		placed(ALP.x + ALP.summit + 70, groundY(ALP.x + ALP.summit + 70), () => {
+			line(
+				[
+					[0, 0],
+					[0, -70]
+				],
+				3,
+				'#6b5250'
+			);
+			poly(
+				[
+					[0, -70],
+					[30, -61],
+					[0, -52]
+				],
+				'#d0475a'
+			);
+		});
+		// Skis posés au bord de la piste, et plantés là où la neige s'arrête.
+		if (!game.carried && game.x < ALP.x + ALP.skis)
+			placed(ALP.x + ALP.skis, groundY(ALP.x + ALP.skis) - 2, () => {
+				ctx.globalAlpha = 0.35;
+				disc(0, -22, 33, '#ffe7a8');
+				ctx.globalAlpha = 1;
+				drawVehicle('ski', 0, false, 0, 0);
+			});
+		const at = ALP.x + ALP.zone + 130,
+			gone = Math.max(0, (game.x - ALP.x - ALP.zone - 100) / 170),
+			state = game.x - ALP.x > ALP.fork ? game.animal : 'asleep';
+		if (game.cavern) {
+			// En s'enfuyant, l'hermine suit le sol de la grotte, qui remonte.
+			const run = state === 'fled' ? Math.min(1, gone) : 0;
+			placed(at, cavernY(ALP.zone + 130 + run * 190) - 2 + run * 25, () => animal('Hermine', state, gone));
+		}
+		if (!game.cavern) placed(at, groundY(at) - 2, () => animal('Harfang', state, gone));
+	}
+	/** Écharpes de nuages traversées en montant, et plus bas dans la descente. */
+	function wisps(left: number, right: number, still: number) {
+		for (const [u, up, size] of [
+			[1330, 40, 1],
+			[1560, 70, 1.3],
+			[1700, 10, 1.1],
+			[1860, 60, 0.9],
+			[5560, 50, 1.1],
+			[5800, 20, 1]
+		]) {
+			const x = ALP.x + u + (still ? Math.sin(game.t * 0.5 + u) * 14 : 0);
+			if (x < left - 260 || x > right + 260) continue;
+			placed(x, alpBase(u) - up, () => {
+				for (const [dx, dy, rx] of [
+					[-70, 5, 80],
+					[0, -6, 115],
+					[80, 4, 85]
+				]) {
+					ctx.globalAlpha = 0.34;
+					ctx.beginPath();
+					ctx.ellipse(dx * size, dy * size, rx * size, 15 * size, 0, 0, 7);
+					ctx.fillStyle = '#f2f6f9';
+					ctx.fill();
+				}
+			});
+		}
+		ctx.globalAlpha = 1;
+	}
+	/** Grotte de glace : cachée du dehors comme les galeries, sauf l'amorce. */
+	function cavern(left: number, right: number, still: number) {
+		const floor: Point[] = [];
+		for (let u = ALP.fork; u <= ALP.merge; u += 10) floor.push([ALP.x + u, cavernY(u)]);
+		if (right < floor[0][0] || left > floor[floor.length - 1][0]) return;
+		const inside = game.cavern ? 1 : 0;
+		let shown = opened.get('Grotte de glace') ?? 0;
+		shown = running && still ? shown + (inside - shown) * 0.12 : inside;
+		if (Math.abs(inside - shown) < 0.02) shown = inside;
+		opened.set('Grotte de glace', shown);
+		const roof = (points: Point[]) => [...points, ...points.map(([x, y]): Point => [x, y - 84]).reverse()];
+		// L'entrée s'assombrit vers l'intérieur, puis se perd dans la roche ; choisie, son sol s'allume.
+		const mouth = floor.slice(0, 33),
+			start = floor[0][0],
+			ice = ctx.createLinearGradient(start, 0, start + 320, 0);
+		ice.addColorStop(0, '#b9deed');
+		ice.addColorStop(0.35, '#86b6cd');
+		ice.addColorStop(0.62, '#4f7489');
+		ice.addColorStop(0.8, '#56646b');
+		ice.addColorStop(1, 'rgb(118 107 96 / 0)');
+		const rim = ctx.createLinearGradient(start, 0, start + 320, 0),
+			edge = game.dive || (game.cavern && game.x < start + 400) ? '242 180 90' : '232 246 252';
+		rim.addColorStop(0.55, `rgb(${edge})`);
+		rim.addColorStop(0.9, `rgb(${edge} / 0)`);
+		// La glace reste sous la surface, et la crevasse à ciel ouvert.
+		ctx.save();
+		ctx.beginPath();
+		for (const [start, end] of [
+			[ALP.fork, ALP.lip],
+			[ALP.land, ALP.merge]
+		]) {
+			ctx.moveTo(ALP.x + start, 2000);
+			for (let u = start; u <= end; u += 10) {
+				// À l'entrée et à la sortie, la neige s'ouvre ; entre les deux, elle fait un pont intact.
+				const bridge = smooth((u - ALP.fork - 130) / 130) * smooth((ALP.merge - 130 - u) / 130);
+				ctx.lineTo(ALP.x + u, alpGround(u) + 2 + (thickness(u) - 2) * bridge);
+			}
+			ctx.lineTo(ALP.x + end, 2000);
+			ctx.closePath();
+		}
+		ctx.clip();
+		poly(roof(mouth), ice);
+		line(mouth, game.dive ? 6 : 4, rim);
+		if (!shown) {
+			ctx.restore();
+			return;
+		}
+		ctx.globalAlpha = shown;
+		poly(roof(floor), '#a9d3e6');
+		for (let i = 30; i < floor.length - 30; i += 5) {
+			const [x, y] = floor[i],
+				h = 14 + ((i * 13) % 22);
+			poly(
+				[
+					[x - 8, y - 84],
+					[x + 8, y - 84],
+					[x, y - 84 + h]
+				],
+				'#e4f3fa'
+			);
+			if (i % 4 === 2)
+				poly(
+					[
+						[x - 9, y],
+						[x - 2, y - h],
+						[x + 8, y]
+					],
+					'#d3ecf7'
+				);
+		}
+		line(floor, 5, '#e8f6fc');
+		ctx.globalAlpha = 1;
+		ctx.restore();
+	}
+	/** Neige devant les roues enfoncées : elle les cache, au niveau de la route. */
+	function powder(depth: number) {
+		const top: Point[] = [];
+		const reach = Math.max(20, wheelbase[game.vehicle] / 2 + 16);
+		for (let x = game.x - reach; x <= game.x + reach; x += 4) top.push([x, riderY(game, x)]);
+		poly([...top, ...top.map(([x, y]): Point => [x, y + depth + 3]).reverse()], WHITE);
+		line(top, 4, col.road);
+	}
+	/** Sapins : verts en bas, blanchis en montant, rares vers le sommet. */
+	function firs(from: number, to: number, far: { grown: number; tint: number; tone: string }) {
+		for (let i = Math.max(0, Math.floor(from / 118) - 1); i * 118 < to + 60; i += 1) {
+			const u = i * 118 + ((i * 47) % 61);
+			if (u < 380 || u > ALP.foot - 260) continue;
+			if ((u > ALP.summit - 280 && u < ALP.slope) || (u > ALP.ramp - 60 && u < ALP.land + 60)) continue;
+			if (u < ALP.summit && altitude(u) > 400 && i % 2) continue;
+			const h = 78 + ((i * 31) % 46),
+				snow = snowOn(u),
+				haze = smooth((u - far.tint) / TINT),
+				green = `rgb(${rgb('#3f8f78')
+					.map((n, k) => Math.round(n + (rgb('#2f6f63')[k] - n) * snow))
+					.join(' ')})`;
+			// Vue de la plaine, la colline n'a d'arbres que sur son premier flanc ; les autres sortent avec elle.
+			const size = u > HILL.from ? far.grown : 1;
+			if (!size) continue;
+			placed(ALP.x + u, slopeAt(u, far.grown) + 4, () => {
+				ctx.scale(size, size);
+				line(
+					[
+						[0, 0],
+						[0, -h * 0.3]
+					],
+					5,
+					'#5f4a40'
+				);
+				for (const [at, half] of [
+					[0.18, 27],
+					[0.42, 21],
+					[0.66, 14]
+				]) {
+					poly(
+						[
+							[-half, -h * at],
+							[half, -h * at],
+							[0, -h * (at + 0.36)]
+						],
+						green
+					);
+					if (snow > 0.05)
+						poly(
+							[
+								[-half * 0.5 * snow, -h * (at + 0.36 - 0.18 * snow)],
+								[half * 0.5 * snow, -h * (at + 0.36 - 0.18 * snow)],
+								[0, -h * (at + 0.36)]
+							],
+							WHITE
+						);
+					if (haze)
+						poly(
+							[
+								[-half, -h * at],
+								[half, -h * at],
+								[0, -h * (at + 0.36)]
+							],
+							far.tone.replace(')', ` / ${(haze * 0.75).toFixed(3)})`)
+						);
+				}
+			});
+		}
+	}
+	/** À pied : le cycliste marche derrière son véhicule et le pousse. */
+	function pushed(kind: VehicleId, t: number) {
+		placed(8, 0, () => drawVehicle(kind, game.spin, false, t, 0));
+		const step = Math.sin(game.x / 7);
+		leg(-26, -27, -27 + step * 8, -1 - Math.max(0, step) * 3, 14, 14);
+		leg(-26, -27, -27 - step * 8, -1 - Math.max(0, -step) * 3, 14, 14);
+		shoulder = [-18, -44];
+		line([[-26, -27], shoulder], 3.5, col.rider);
+		line([shoulder, [-10, -38], [0, -36]], 3.5, col.rider);
+		head(-13, -53);
+	}
+	/** Véhicule porté sur le dos, à skis. */
+	function onBack(kind: VehicleId) {
+		const tuck = effort;
+		ctx.save();
+		ctx.translate(-14 - tuck * 2, -34 + tuck * 10);
+		ctx.rotate(1.35 - tuck * 0.9);
+		ctx.scale(0.6, 0.6);
+		drawVehicle(kind, 0, false, 0, 0);
+		ctx.restore();
 	}
 	const airborneOrShore = () => game.phase !== 'ride' && game.phase !== 'camp';
 	/** Cycliste suspendu au câble, 90 au-dessus de ses pieds, véhicule rangé sur le dos. */
@@ -2225,11 +2788,14 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.globalAlpha = 1;
 	}
 	function grass(left: number, right: number, still: number) {
-		for (let x = Math.ceil(left / 34) * 34; x < right; x += 34) {
+		// `at` ne saute jamais : l'herbe reste en place au passage de la plaine à la montagne.
+		for (let at = Math.ceil((left + game.pan) / 34) * 34; at - game.pan < right; at += 34) {
+			const x = at - game.pan;
 			if ((x > CLIFF - 8 && x < FAR + 8) || (x > LAKE.from - 10 && x < LAKE.to + 10)) continue;
+			if (game.alp && x > ALP.x + ALP.cable && x < ALP.x + ALP.foot) continue;
 			const local = weatherAt(x).wind,
-				lean = local * 10 + (still ? Math.sin(game.t * 5 + x) * (1 + Math.abs(local) * 2) : 0);
-			const y = groundY(x);
+				lean = local * 10 + (still ? Math.sin(game.t * 5 + at) * (1 + Math.abs(local) * 2) : 0);
+			const y = game.alp ? plainY(x) : groundY(x);
 			line(
 				[
 					[x, y],
@@ -2319,10 +2885,23 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			braked = effort = rush = kiteShow = 0;
 			facing = 1;
 			gusts = [];
-			gustAt = 0;
+			gustAt = panned = 0;
 			opened = new Map();
 			drive = 0;
 			ambient = -9;
+		},
+		/** Sentier ou panneau touché, en pixels du canvas. */
+		trailAt(px: number, py: number) {
+			const x = px / view.scale + view.cam,
+				y = (py - view.oy) / view.scale;
+			const post = Math.abs(x - TRAIL.from + 40) < 60 && y > groundY(x) - 120 && y < groundY(x);
+			return post || (x > TRAIL.from + 60 && x < TRAIL.from + 700 && Math.abs(y - (plainY(x) - altitude(x - TRAIL.from) - 20)) < 50);
+		},
+		/** Entrée de la grotte de glace touchée, en pixels du canvas. */
+		grottoAt(px: number, py: number) {
+			const u = px / view.scale + view.cam - ALP.x,
+				y = (py - view.oy) / view.scale;
+			return u > ALP.fork - 20 && u < ALP.fork + 320 && Math.abs(y - (cavernY(u) - 25)) < 60;
 		},
 		/** Galerie touchée, en pixels du canvas, ou undefined. */
 		galleryAt(px: number, py: number): PathIndex | undefined {
