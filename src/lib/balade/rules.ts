@@ -666,13 +666,14 @@ export const owns = (g: Game, extra: Extra) => (extra === 'jet' ? g.hasJet : g.h
  * Passage secret : un arbre devant lequel on passe au début, creux quand on y revient en monocycle.
  * La clairière se trouve à gauche du départ, hors de vue ; on y entre par la droite.
  */
-export const GROVE = { door: 330, from: -1760, to: -360, first: -540, gap: 92, bear: -1680, wake: 6 };
+export const GROVE = { door: 330, from: -1760, to: -360, first: -470, gap: 76, hearth: 34, bear: -1680, wake: 6 };
 /** Profondeur de l'ours à la nage : ses pattes sont dans l'eau, le cycliste reste au sec. */
 const SWIM = 52;
 /** Petit panneau au fond du lac : on le lit en s'arrêtant ou en se retournant devant, en monocycle seulement. */
 export const SIGN = { x: 3400, near: 75, pause: 2.6, text: 'Un arbre peut cacher une forêt…' };
-/** Place d'un animal dans la clairière, dans l'ordre du carnet. */
-export const groveSpot = (index: number) => GROVE.first - index * GROVE.gap;
+/** Place d'un animal dans la clairière, dans l'ordre du carnet ; le feu est entre les places 5 et 6. */
+export const groveSpot = (index: number) =>
+	GROVE.first - index * GROVE.gap - (index > 5 ? GROVE.hearth : 0);
 /** Durée du camp avant l'écran de fin : les animaux du voyage ont le temps d'arriver. */
 export const CAMP = 6.5;
 /** Durée du feu d'artifice avant l'écran de fin : tout est éteint quand il s'affiche. */

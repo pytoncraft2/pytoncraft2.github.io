@@ -20,6 +20,7 @@ import {
 	WORD,
 	TRAIL,
 	alpBase,
+	bonus,
 	alpGround,
 	altitude,
 	plainY,
@@ -117,7 +118,8 @@ const blend = (t: number): Palette => ({
 	tree: mix(day.tree, night.tree, t)
 });
 const sparks = ['#f2b45a', '#ff8a9a', '#8fe3ff', '#9be3b4', '#fcf7f8'];
-const animalNames = crossings.flatMap((c) => c.paths.map((p) => p.meet));
+const roadAnimals = crossings.flatMap((c) => c.paths.map((p) => p.meet));
+const animalNames = [...roadAnimals, ...bonus.map((b) => b.meet)];
 
 /** Rafale : un trait effilé qui file le long d'une courbe, parfois terminé par une boucle. */
 type Gust = {
@@ -2760,6 +2762,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		});
 		animalNames.forEach((name, i) => {
 			const x = groveSpot(i);
+			// Ceux du chemin bonus s'ajoutent au cercle, sans place vide qui les annonce.
+			if (i >= roadAnimals.length && !meets.has(name)) return;
 			if (x < left - 60 || x > right + 60) return;
 			placed(x, groundY(x) - 2, () => {
 				if (meets.has(name)) {
