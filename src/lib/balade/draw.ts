@@ -139,6 +139,9 @@ const wheelbase: Record<VehicleId, number> = {
 	bear: 110
 };
 
+/** Amorce d'une galerie, seule partie visible du dehors ; elle se fond dans la terre à partir de `fade`. */
+const MOUTH = { length: 300, fade: 0.55 };
+
 /** Rend null si le navigateur ne fournit pas de contexte 2D. */
 export function createRenderer(canvas: HTMLCanvasElement) {
 	const context = canvas.getContext('2d');
@@ -168,9 +171,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	/** Rafales en cours, nées au hasard là où souffle le vent. */
 	let gusts: Gust[] = [];
 	let gustAt = 0;
+	/** Intérieur des galeries, par lieu : de 0 (caché) à 1 (révélé). Absent vaut 0. */
+	let opened = new Map<string, number>();
 
 	let col: Palette = day;
-	const line = (points: readonly Point[], width: number, color: string) => {
+	const line = (points: readonly Point[], width: number, color: string | CanvasGradient) => {
 		ctx.beginPath();
 		points.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
 		ctx.lineWidth = width;
@@ -183,7 +188,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.fillStyle = color;
 		ctx.fill();
 	};
-	const poly = (points: readonly Point[], color: string) => {
+	const poly = (points: readonly Point[], color: string | CanvasGradient) => {
 		ctx.beginPath();
 		points.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
 		ctx.closePath();
@@ -1188,13 +1193,35 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				for (let l = s.from; l <= s.to; l += 10) floor.push([c.x + l, pathY(c, k, c.x + l)]);
 				if (floor[0][0] > right || floor[floor.length - 1][0] < left) return;
 				const chosen = i === game.index && (game.pick === k || game.path === k);
-				poly(
-					[...floor, ...floor.map(([x, y]): Point => [x, y - 79]).reverse()],
-					chosen ? mix(day.cave, night.cave, dusk * 0.7) : col.cave
-				);
-				decor(c, k);
-				decorLate(c, k);
-				line(floor, chosen ? 5 : 2.5, chosen ? '#f2b45a' : col.road);
+				const { place } = c.paths[k];
+				const inside = i === game.index && game.path === k ? 1 : 0;
+				let shown = opened.get(place) ?? 0;
+				// Image isolée (pause, « À mon rythme ») ou mouvement réduit : sans fondu.
+				shown = running && still ? shown + (inside - shown) * 0.12 : inside;
+				if (Math.abs(inside - shown) < 0.02) shown = inside;
+				opened.set(place, shown);
+				const cave = chosen ? mix(day.cave, night.cave, dusk * 0.7) : col.cave,
+					edge = chosen ? '#f2b45a' : col.road,
+					roof = (points: Point[]) => [...points, ...points.map(([x, y]): Point => [x, y - 79]).reverse()];
+				if (shown < 1) {
+					const mouth = floor.slice(0, MOUTH.length / 10 + 1),
+						into = (color: string) => {
+							const g = ctx.createLinearGradient(floor[0][0], 0, floor[0][0] + MOUTH.length, 0);
+							g.addColorStop(MOUTH.fade, color);
+							g.addColorStop(1, col.ground);
+							return g;
+						};
+					poly(roof(mouth), into(cave));
+					line(mouth, chosen ? 5 : 2.5, into(edge));
+				}
+				if (shown > 0) {
+					ctx.globalAlpha = shown;
+					poly(roof(floor), cave);
+					decor(c, k);
+					decorLate(c, k);
+					line(floor, chosen ? 5 : 2.5, edge);
+					ctx.globalAlpha = 1;
+				}
 			})
 		);
 		ctx.restore();
@@ -1273,7 +1300,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					s = shapeOf(c, k),
 					y = (l: number) => pathY(c, k, c.x + l) - 2;
 				if (c.x + s.to < left || c.x > right) return;
-				const here = i === game.index && game.path === k;
+				const here = i === game.index && game.path === k,
+					// Du dehors, seuls l'obstacle et le véhicule se voient : ils sont dans l'amorce.
+					open = !k || (opened.get(p.place) ?? 0) > 0.5;
 				if (p.hazard)
 					placed(c.x + s.hazard, y(s.hazard), () => {
 						if (p.hazard === 'tronc') {
@@ -1298,7 +1327,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						ctx.globalAlpha = 1;
 						drawVehicle(p.vehicle, 0, false, 0, 0);
 					});
-				if (p.extra && !owns(game, p.extra))
+				if (open && p.extra && !owns(game, p.extra))
 					placed(c.x + s.extra, y(s.extra), () => {
 						ctx.globalAlpha = 0.35;
 						disc(0, -26, 30, '#ffe7a8');
@@ -1326,7 +1355,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					});
 				const met = game.meets.includes(p.meet);
 				const state = met ? 'met' : here && game.x > c.x + s.object ? game.animal : 'asleep';
-				if (c.x + s.zone + 130 > left)
+				if (open && c.x + s.zone + 130 > left)
 					placed(c.x + s.zone + 130, y(s.zone + 130), () =>
 						animal(p.meet, state, Math.max(0, (game.x - c.x - s.zone - 100) / 170))
 					);
@@ -1588,7 +1617,14 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			game.x < lower.x + shapes[1].from
 		) {
 			([0, 1, 2] as const)
-				.filter((i) => lower.x + shapes[i].object > cam + ahead - 20 && (i !== 2 || game.x < lower.x))
+				.filter((i) => {
+					const { extra } = lower.paths[i];
+					// Un extra caché dans une galerie garde son icône jusqu'à l'entrée.
+					const hidden = i > 0 && extra !== undefined && !owns(game, extra);
+					return (
+						(hidden || lower.x + shapes[i].object > cam + ahead - 20) && (i !== 2 || game.x < lower.x)
+					);
+				})
 				.forEach((i) => {
 					placed(
 						cam + ahead - 54,
@@ -2284,6 +2320,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			facing = 1;
 			gusts = [];
 			gustAt = 0;
+			opened = new Map();
 			drive = 0;
 			ambient = -9;
 		},
@@ -2297,7 +2334,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			let best: PathIndex | undefined,
 				distance = 52;
 			for (const path of [1, 2] as const) {
-				if (local < shapes[path].from || local > shapes[path].to || depthAt(path, local) < 18) continue;
+				if (local < shapes[path].from || local > shapes[path].from + MOUTH.length || depthAt(path, local) < 18) continue;
 				const gap = Math.abs(y - (pathY(c, path, x) - 38));
 				if (gap < distance) {
 					distance = gap;
