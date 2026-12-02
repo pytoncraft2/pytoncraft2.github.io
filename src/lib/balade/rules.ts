@@ -331,8 +331,9 @@ export const CLIFF = crossings[3].x + LENGTH + 900,
 	FAR = CLIFF + 2400;
 export const EDGE = CLIFF - 130,
 	LANDING = FAR + 260;
-// Foudre : secondes de cerf-volant ouvert sous l'orage, comptées à partir de `wait`.
-export const CHARGE = { wait: 0.8, crackle: 0.5, daring: 1.4, strike: 2, rest: 6 };
+// Foudre : secondes de cerf-volant ouvert sous l'orage, comptées à partir de `wait`. Entre `daring` (replier
+// donne l'élan) et `strike` (la foudre tombe), il reste le temps de voir le ciel noircir et de réagir.
+export const CHARGE = { wait: 1.2, crackle: 1, daring: 1.8, strike: 3.4, rest: 6 };
 export const smooth = (t: number) => {
 	t = Math.max(0, Math.min(1, t));
 	return t * t * (3 - 2 * t);
@@ -486,8 +487,9 @@ export function weatherAt(x: number) {
 		const u = x - ALP.x;
 		return { wind: 1 - smooth((u - ALP.summit + 300) / 300) + smooth((u - ALP.thaw) / 400), rain: 0, storm: 0 };
 	}
+	// Le vent de face se lève une fois sorti du lac : sous l'eau, il n'aurait aucun sens.
 	return {
-		wind: band(x, 6504, 10004) + band(x, 12300, 15500) - band(x, 2960, 6400),
+		wind: band(x, 6504, 10004) + band(x, 12300, 15500) - band(x, LAKE.to, 6400),
 		rain: band(x, 9900, 17400, 500),
 		storm: band(x, 12100, 17100)
 	};
@@ -825,20 +827,19 @@ export const aim = (x: number) => {
 	return off <= TARGET.bull ? 2 : off <= TARGET.ring ? 1 : 0;
 };
 /**
- * Deltaplane : l'avancée et la hauteur se règlent à part, pour pouvoir viser. ← freine jusqu'à presque
- * planer sur place, → accélère ; ↑ fait monter, sinon il descend doucement. Freiner fait donc descendre
- * plus raide : on se place au-dessus de la cible, et on freine.
+ * Deltaplane : il plane tout seul. ↑ cabre, en échangeant de la vitesse contre de la hauteur ; → pique et
+ * accélère ; ← ralentit. Pour la cible : arriver au-dessus en gardant de la hauteur, puis piquer, sans
+ * trop d'élan (au-delà de `TARGET.soft`, il glisse).
  */
-export const GLIDE = { cruise: 200, fast: 330, slow: 22, sink: 30, brake: 95, climb: 45, pace: 420, turn: 220 };
+export const GLIDE = { cruise: 215, fast: 350, slow: 130, stall: 125, sink: 16, dive: 85, climb: 130 };
 function stepGlide(g: Game, dt: number, braking: boolean, pushing: boolean, lifting: boolean) {
 	const past = g.x > TARGET.x + TARGET.past;
 	g.lifting = lifting && !past;
-	// Au-dessus du vide, freiner ralentit seulement : on ne s'arrête qu'au-dessus de l'autre rive.
-	const slow = g.x > FAR - 100 ? GLIDE.slow : 130,
-		ahead = past ? 90 : braking ? slow : pushing ? GLIDE.fast : GLIDE.cruise;
-	g.v += Math.max(-GLIDE.pace * dt, Math.min(GLIDE.pace * dt, ahead - g.v));
-	const fall = past ? 70 : g.lifting ? -GLIDE.climb : braking ? GLIDE.brake : GLIDE.sink;
-	g.vy += Math.max(-GLIDE.turn * dt, Math.min(GLIDE.turn * dt, fall - g.vy));
+	const power = Math.max(0, Math.min(1, (g.v - GLIDE.stall) / 120)),
+		target = past ? 90 : g.lifting ? GLIDE.stall : braking ? GLIDE.slow : pushing ? GLIDE.fast : GLIDE.cruise;
+	g.v += Math.max(-75 * dt, Math.min(70 * dt, target - g.v));
+	const fall = past ? 70 : g.lifting ? GLIDE.sink - GLIDE.climb * power : pushing ? GLIDE.dive : GLIDE.sink;
+	g.vy += Math.max(-190 * dt, Math.min(110 * dt, fall - g.vy));
 }
 /** Vol libre : ↑ monte, → avance plus vite, ← ralentit. Rien n'est automatique, sauf les filets. */
 function stepFlight(g: Game, dt: number, braking: boolean, pushing: boolean, lifting: boolean) {

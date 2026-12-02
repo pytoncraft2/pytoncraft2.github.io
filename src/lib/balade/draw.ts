@@ -220,6 +220,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		/** Épaule et tête du cycliste, posées par le dessin du corps : les bras du hourra s'y calent. */
 		shoulder: Point = [0, 0],
 		face: Point = [0, 0],
+		/** Bassin du skieur : avec l'épaule, il donne l'axe du dos où s'accroche le véhicule porté. */
+		waist: Point = [0, 0],
 		rush = 0,
 		kiteShow = 0,
 		ambient = -9;
@@ -582,6 +584,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				const body = bend(-5, hip),
 					neck = body(3 + tuck * 13, hip - 19 + tuck * 13);
 				shoulder = neck;
+				waist = [-5, hip];
 				line([[-5, hip], neck], 3.5, col.rider);
 				if (!cheering) {
 					const hand: Point = [neck[0] + 9 + plant * 5, neck[1] + 12 - tuck * 6];
@@ -1219,18 +1222,37 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				)
 			);
 		if (p.place === 'Lac de cristal')
-			each(440, 1520, 64, (l) =>
+			// Des cristaux, pas des pointes : une facette claire qui accroche la lumière, un petit frère penché.
+			each(440, 1520, 64, (l) => {
+				const top = -24 - (l % 5) * 6,
+					tilt = l % 3 === 0 ? -1 : 1;
+				poly(
+					[
+						[3 * tilt, 0],
+						[11 * tilt, top * 0.45],
+						[13 * tilt, 0]
+					],
+					'#6fbcd8'
+				);
 				poly(
 					[
 						[-8, 0],
-						[0, -24 - (l % 5) * 6],
+						[-4, top * 0.8],
+						[0, top],
 						[8, 0]
 					],
 					'#8fd0e8'
-				)
-			);
-		if (p.place === 'Crête aux étoiles')
-			each(520, 1800, 90, (l) => disc(0, -110 - (l % 7) * 14, 2.5, '#ffe27a'));
+				);
+				poly(
+					[
+						[0, top],
+						[3, top * 0.5],
+						[0, 0],
+						[-4, top * 0.8]
+					],
+					'#d6f1fb'
+				);
+			});
 		if (p.place === 'Vieux tunnel')
 			each(720, 1300, 66, () => {
 				ctx.beginPath();
@@ -1656,6 +1678,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					ctx.translate(pivot, base ? 0 : Math.abs(sink));
 					ctx.rotate(pitch);
 					ctx.translate(-pivot, 0);
+					// Derrière le skieur, dans le repère de la pente : il suit le dos (posé à l'image précédente).
+					if (game.carried) onBack(game.carried);
 					drawVehicle(
 						game.vehicle,
 						// Retourné, le dessin est en miroir : la roue et les pédales tournent alors en sens inverse.
@@ -1669,7 +1693,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 								: Math.max(braked, rush, effort * 0.5, slope > 0.2 ? 0.8 : 0)
 					);
 					ctx.restore();
-					if (game.carried) onBack(game.carried);
 				}
 				// Posés sur la tête telle qu'elle vient d'être dessinée : ils oscillent avec elle.
 				const mask = face;
@@ -2219,7 +2242,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		if (!game.alp && game.pan) return;
 		const dx = game.alp ? 0 : TRAIL.from - ALP.x,
 			from = left - dx - ALP.x,
-			to = Math.min(right - dx - ALP.x, ALP.end),
+			// Vue de la plaine, rien au-delà de la colline : la paroi du premier vide, qui tombe du sommet,
+			// y dessinerait un trait vertical en travers du ciel.
+			to = Math.min(right - dx - ALP.x, game.alp ? ALP.end : HILL.to),
 			u = game.alp ? Math.max(0, game.x - ALP.x) : 0,
 			grown = smooth(u / 320);
 		if (to < -20 || (!game.alp && from > HILL.to)) return;
@@ -2798,8 +2823,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			hang = pathY(c, CAVE.path, roost) - 77;
 		const { mood: batMood, at: batAt } = game.sleepers.bat,
 			bat = game.t - batAt,
-			roosting = batMood === 'asleep' || batMood === 'curious';
-		if (roosting && Math.abs(game.x - roost) < 1200 && game.index === CAVE.crossing)
+			roosting = batMood === 'asleep' || batMood === 'curious',
+			// Elle dort dans la grotte : on ne la voit qu'avec elle, jamais à travers le sol.
+			cave = opened.get(c.paths[CAVE.path].place) ?? 0;
+		ctx.globalAlpha = cave;
+		if (cave > 0.01 && roosting && Math.abs(game.x - roost) < 1200)
 			// Endormie, la tête en bas, les ailes repliées : on la voit en passant.
 			placed(roost, hang, () => {
 				line(
@@ -2834,14 +2862,19 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				// Elle respire, doucement.
 				if (still) disc(0, 14, 1.5 + Math.sin(game.t * 2) * 0.4, '#5d4f66');
 			});
-		if (roosting && Math.abs(game.x - roost) < 1200 && game.index === CAVE.crossing) {
+		if (cave > 0.5 && roosting && Math.abs(game.x - roost) < 1200) {
 			if (batMood === 'asleep') snore(roost + 8, hang + 30, still);
 			else mark('?', roost + 16, hang + 28);
 		}
-		// Trop vite : elle file au ras de la voûte, loin de nous.
+		ctx.globalAlpha = 1;
+		/** Juste sous la voûte, qui suit le relief de la grotte : elle n'entre jamais dans la roche. */
+		const underRoof = (x: number) => pathY(c, CAVE.path, Math.min(x, c.x + CAVE.exit)) - 57;
+		// Trop vite : elle file au ras de la voûte, loin de nous, et se perd dans le noir.
 		if (batMood === 'fled' && bat < 1.6 && inCave(game)) {
-			const f = bat / 1.6;
-			placed(roost + f * 700, hang + 20 - Math.sin(f * Math.PI) * 6, () => {
+			const f = bat / 1.6,
+				x = roost + f * 700;
+			ctx.globalAlpha = 1 - smooth((f - 0.7) / 0.3);
+			placed(x, underRoof(x) - Math.sin(f * Math.PI) * 6, () => {
 				ctx.scale(1.7, 1.7);
 				const flap = still ? Math.sin(game.t * 30) : 0.5;
 				poly(
@@ -2855,20 +2888,23 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					'#3d3245'
 				);
 			});
+			ctx.globalAlpha = 1;
 			mark('!!', roost + 10, hang + 26, 1 - smooth((bat - 0.6) / 0.6));
 		}
 		if (batMood === 'friend' && bat < 4.5 && inCave(game)) {
 			const f = bat / 4.5,
-				// Elle se décroche, tourne deux fois autour de nous, puis file vers la sortie.
+				// Elle se décroche, tourne deux fois autour de nous, puis file sous la voûte vers la sortie.
 				drop = smooth(f / 0.15),
 				turn = smooth((f - 0.1) / 0.55) * Math.PI * 4,
 				out = smooth((f - 0.6) / 0.4),
 				around = smooth((f - 0.05) / 0.2),
-				ceiling = pathY(c, CAVE.path, game.x) - 70,
-				x = roost + (game.x + Math.cos(turn) * 70 - roost) * around * (1 - out) + (game.x + 900 - roost) * out,
-				y = hang + 14 * drop + (ceiling + 26 + Math.sin(turn) * 16 - hang - 14) * around * (1 - out) - out * 10,
+				circleX = roost + (game.x + Math.cos(turn) * 70 - roost) * around,
+				circleY = hang + 14 * drop + (underRoof(game.x) + 13 + Math.sin(turn) * 16 - hang - 14 * drop) * around,
+				x = circleX + (Math.max(circleX, c.x + CAVE.exit - 40) - circleX) * out,
+				y = circleY + (underRoof(x) - circleY) * out,
 				flap = still ? Math.sin(game.t * 22) : 0.5;
 			if (bat < 1.4) mark('♥', x, y - 30, 1 - smooth((bat - 0.8) / 0.6));
+			ctx.globalAlpha = 1 - smooth((f - 0.85) / 0.15);
 			placed(x, y, () => {
 				ctx.scale(1.7, 1.7);
 				poly(
@@ -2885,6 +2921,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				disc(-1.5, 3.5, 0.9, '#ffe27a');
 				disc(1.5, 3.5, 0.9, '#ffe27a');
 			});
+			ctx.globalAlpha = 1;
 		}
 		const { mood: eagleMood, at: eagleAt } = game.sleepers.eagle,
 			perched = eagleMood === 'asleep' || eagleMood === 'curious',
@@ -2948,15 +2985,17 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		}
 		if (eagleMood === 'friend' && eagle < 6 && game.alp) {
 			const f = eagle / 6,
-				// Il s'envole du drapeau, plane au-dessus de nous en nous suivant, puis plonge dans le vide.
+				// Il s'envole du drapeau, plane au-dessus de nous en nous suivant, puis descend en planant vers la
+				// vallée, ailes tendues, et s'efface au loin.
 				rise = smooth(f / 0.3),
-				dive = smooth((f - 0.72) / 0.28),
-				fx = game.x + 150 + Math.sin(f * Math.PI * 2.2) * 90 + dive * 420,
-				fy = riderY(game, game.x) - 130 + dive * 460,
+				dive = smooth((f - 0.6) / 0.4),
+				fx = game.x + 150 + Math.sin(f * Math.PI * 2.2) * 90 + dive * 520,
+				fy = riderY(game, game.x) - 130 + dive * 220,
 				x = perchX + (fx - perchX) * rise,
 				y = perchY + (fy - perchY) * rise,
-				flap = still ? Math.sin(game.t * (dive ? 4 : 7)) * (1 - rise * 0.6) : 0.3;
+				flap = still ? Math.sin(game.t * 7) * (1 - rise * 0.6) * (1 - dive) : 0.3;
 			if (eagle < 1.6) mark('♥', x, y - 34, 1 - smooth((eagle - 1) / 0.6));
+			ctx.globalAlpha = 1 - smooth((f - 0.82) / 0.18);
 			placed(x, y, () => {
 				poly(
 					[
@@ -2979,29 +3018,32 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					],
 					'#f2b45a'
 				);
-			}, dive * 0.6);
+			}, dive * 0.22);
+			ctx.globalAlpha = 1;
 		}
 	}
-	/** Véhicule porté sur le dos, à skis. */
+	/** Véhicule sanglé dans le dos, roues contre le dos, l'avant vers les épaules : il suit la position du buste. */
 	function onBack(kind: VehicleId) {
-		const tuck = effort;
+		const [hx, hy] = waist,
+			[sx, sy] = shoulder,
+			kept = shoulder;
 		ctx.save();
-		ctx.translate(-14 - tuck * 2, -34 + tuck * 10);
-		ctx.rotate(1.35 - tuck * 0.9);
+		ctx.translate(hx + (sx - hx) * 0.45, hy + (sy - hy) * 0.45);
+		ctx.rotate(Math.atan2(sy - hy, sx - hx));
 		ctx.scale(0.6, 0.6);
+		ctx.translate(0, 4);
 		drawVehicle(kind, 0, false, 0, 0);
 		ctx.restore();
+		shoulder = kept;
 	}
 	const airborneOrShore = () => game.phase !== 'ride';
 	/** Cycliste suspendu au câble, 90 au-dessus de ses pieds, véhicule rangé sur le dos. */
 	function hanging(kind: VehicleId, t: number) {
 		const sway = Math.sin(t * 2.6) * 4 - game.v * 0.03;
-		ctx.save();
-		ctx.translate(-13 + sway * 0.5, -38);
-		ctx.rotate(1.35);
-		ctx.scale(0.75, 0.75);
-		drawVehicle(kind, 0, false, 0, 0);
-		ctx.restore();
+		// Même sangle que sur les skis : le long du dos, du bassin aux épaules.
+		waist = [sway * 0.7, -36];
+		shoulder = [sway * 0.3, -57];
+		onBack(kind);
 		disc(0, -88, 4, '#5d6670');
 		line(
 			[

@@ -61,6 +61,8 @@
 	let status = $state('Vélo');
 	let downLabel = $state('↓ Descendre');
 	let flying = $state(false);
+	/** En deltaplane, les boutons disent le geste : ralentir, cabrer, piquer. */
+	let gliding = $state(false);
 	let picked = $state(false);
 	/** Le panneau est en vue : le bouton central choisit le sentier. */
 	let climbing = $state(false);
@@ -188,6 +190,7 @@
 
 	function syncControls(braking: boolean, pushing: boolean) {
 		flying = game.phase === 'flight';
+		gliding = flying && game.vehicle === 'glider';
 		climbing = canClimb(game);
 		const diving = canDive(game);
 		picked = game.pick > 0 || game.dive || (climbing && game.climb);
@@ -195,7 +198,9 @@
 		const next = nextPath(game);
 		const target = next ? crossings[game.index].paths[next] : undefined;
 		const extra = target?.extra && !owns(game, target.extra) ? target.extra : undefined;
-		downLabel = flying
+		downLabel = gliding
+			? '↑ Cabrer'
+			: flying
 			? '↑ Monter'
 			: climbing
 				? game.climb
@@ -316,7 +321,7 @@
 				break;
 			case 'glide':
 				unlatch();
-				say(touch ? 'Visez la cible : Freiner au-dessus pour descendre' : 'Visez la cible : ← au-dessus pour descendre, ↑ pour monter');
+				say(touch ? 'Visez la cible : Cabrer pour monter, Piquer pour descendre' : 'Visez la cible : ↑ pour cabrer, → pour piquer');
 				break;
 			case 'flight':
 				unlatch();
@@ -634,7 +639,7 @@
 			onpointercancel={() => (held.brake = false)}
 			onlostpointercapture={() => (held.brake = false)}
 			oncontextmenu={(event) => event.preventDefault()}
-			onclick={(event) => toggle(event, 'brake')}>← Freiner</button
+			onclick={(event) => toggle(event, 'brake')}>{gliding ? '← Ralentir' : '← Freiner'}</button
 		>
 		<button
 			class="control"
@@ -657,7 +662,7 @@
 			onlostpointercapture={() => (held.push = false)}
 			oncontextmenu={(event) => event.preventDefault()}
 			onclick={(event) => toggle(event, 'push')}
-			>Accélérer →</button
+			>{gliding ? 'Piquer →' : 'Accélérer →'}</button
 		>
 	</div>
 
@@ -904,7 +909,8 @@
 		max-height: calc(100dvh - 2rem);
 		margin: auto;
 		padding: var(--spacing-5);
-		overflow: auto;
+		/* Défilement vertical seulement : un débord d'une fraction de pixel ferait apparaître une barre horizontale. */
+		overflow: hidden auto;
 		border: 1px solid var(--border-default);
 		border-radius: var(--radius-lg, var(--radius-md));
 		background: var(--surface-elevated);
