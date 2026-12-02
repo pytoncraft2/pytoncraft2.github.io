@@ -416,6 +416,13 @@ function alpLine(g: Game, u: number) {
 	}
 	if (g.cavern) return cavernY(u);
 	if (g.soaring) return g.y;
+	// Au-dessus du vide, on n'y est jamais au sol ; mais l'inclinaison se mesure un peu devant et derrière :
+	// la pente du tremplin s'y prolonge, et l'autre bord reste plat.
+	if (u > ALP.lip && u < ALP.land) {
+		const lip = alpGround(ALP.lip),
+			rate = (2 * ALP.rise) / (ALP.lip - ALP.ramp);
+		return u - ALP.lip < (ALP.land - ALP.lip) / 2 ? lip - (u - ALP.lip) * rate : alpGround(ALP.land);
+	}
 	return alpGround(u);
 }
 export const overCrevasse = (g: Game) => g.alp && g.soaring;
