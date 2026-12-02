@@ -56,6 +56,8 @@
 	let tapMode = $state(false);
 	let reduced = $state(false);
 	let toast = $state('');
+	/** Ce que dit la pancarte du lac s'affiche sur une planche, pour ne pas la confondre avec une consigne. */
+	let toastSign = $state(false);
 	/** Annonces pour lecteur d'écran seulement : ce que l'image montre avant l'action. */
 	let notice = $state('');
 	let status = $state('Vélo');
@@ -234,8 +236,9 @@
 		}
 	}
 
-	function say(text: string) {
+	function say(text: string, sign = false) {
 		toast = text;
+		toastSign = sign;
 		window.clearTimeout(toastTimer);
 		toastTimer = window.setTimeout(() => (toast = ''), 2600);
 	}
@@ -271,7 +274,7 @@
 				say(touch ? 'Une grotte : toucher « Grotte » pour descendre' : 'Une grotte : ↓ pour descendre');
 				break;
 			case 'sign':
-				say(`« ${SIGN.text} »`);
+				say(SIGN.text, true);
 				break;
 			case 'grove':
 				say('Une clairière secrète…');
@@ -627,7 +630,9 @@
 
 	<p class="sr">{status}.</p>
 	<p class="sr" role="status">{notice}</p>
-	<p class={['toast', { empty: !toast }]} role="status">{toast}</p>
+	<p class={['toast', { empty: !toast, sign: toastSign }]} role="status">
+		{#if toast && toastSign}<span class="sr">Pancarte : </span>{/if}{toast}
+	</p>
 
 	<div class={['controls', { unused: screen === 'walk', tap: tapMode }]}>
 		<button
@@ -887,6 +892,27 @@
 		font: 500 var(--text-body-m-size) / var(--text-body-m-line) var(--font-sans);
 		text-align: center;
 		pointer-events: none;
+	}
+
+	/* La pancarte du lac : une planche sur son poteau, aux couleurs de celle du dessin. */
+	.toast.sign {
+		border: 2px solid #5d4030;
+		border-radius: 3px;
+		background: repeating-linear-gradient(180deg, #7a583d 0 0.55rem, #725238 0.55rem 0.6rem);
+		color: #f6ead8;
+		font-style: italic;
+		rotate: -1.5deg;
+	}
+
+	.toast.sign::after {
+		position: absolute;
+		top: 100%;
+		left: 50%;
+		width: 5px;
+		height: 0.9rem;
+		translate: -50% 2px;
+		background: #5d4030;
+		content: '';
 	}
 
 	/* Masqué sans quitter l'arbre d'accessibilité : une zone `status` doit exister avant son texte. */
