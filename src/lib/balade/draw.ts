@@ -5,6 +5,7 @@
  */
 import {
 	ALP,
+	CAVE,
 	CHARGE,
 	CLIFF,
 	EDGE,
@@ -29,7 +30,9 @@ import {
 	depthAt,
 	galloping,
 	groundY,
+	inCave,
 	inLake,
+	noise,
 	cavernY,
 	onCable,
 	onFoot,
@@ -168,6 +171,29 @@ const strata = [
 const HILL = { from: 880, to: 1900 };
 const TINT = 620;
 
+/**
+ * Tracé des fissures de la Grotte claire, une par stalactite : un tronc qui monte en zigzag depuis la
+ * voûte, et deux branches qui en partent. Tirées une fois pour toutes, pour rester les mêmes à chaque image.
+ */
+const fissures = CAVE.spots.map((_, i) => {
+	let seed = i * 7919 + 13;
+	const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+	const trunk: Point[] = [[0, -2]];
+	for (let k = 1; k <= 7; k += 1) {
+		const [x, y] = trunk[k - 1];
+		trunk.push([x + rand() * 13 + (i % 2 ? 5 : -5), y - 12 - Math.abs(rand()) * 5]);
+	}
+	const branch = (from: number, way: number): Point[] => {
+		const out: Point[] = [trunk[from]];
+		for (let k = 1; k <= 4; k += 1) {
+			const [x, y] = out[k - 1];
+			out.push([x + way * (10 + Math.abs(rand()) * 8), y - 4 + rand() * 7]);
+		}
+		return out;
+	};
+	return [trunk, branch(3, -1), branch(5, 1)] as const;
+});
+
 /** Rend null si le navigateur ne fournit pas de contexte 2D. */
 export function createRenderer(canvas: HTMLCanvasElement) {
 	const context = canvas.getContext('2d');
@@ -266,6 +292,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.closePath();
 		ctx.fillStyle = col.helmet;
 		ctx.fill();
+		// Une stalactite laisse une bosse, avec son pansement, jusqu'à l'arrivée.
+		if (game.hits.includes('roche')) {
+			disc(x - 2, y - 8, 4.6, col.helmet);
+			line([[x - 5, y - 10], [x + 1, y - 13]], 2, '#fcf7f8');
+			line([[x - 4, y - 14], [x, y - 9]], 2, '#fcf7f8');
+		}
 	}
 	/** Hourra : les deux bras montent et descendent de part et d'autre de la tête (`up` de 0 à 1). */
 	function cheer(up: number) {
@@ -953,17 +985,109 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					'#6b5250'
 				);
 			});
-		if (p.place === 'Grotte claire')
-			each(430, 1520, 48, (l) =>
+		if (p.place === 'Grotte claire') stalactites(c);
+	}
+	/** Voûte fragile : petites pointes fixes, et grandes stalactites qui frémissent, se fissurent et tombent. */
+	function stalactites(c: Crossing) {
+		const still = reduced ? 0 : 1;
+		const floor = (l: number) => pathY(c, CAVE.path, c.x + l);
+		for (let l = 430; l < 1520; l += 48)
+			placed(c.x + l, floor(l) - 77, () =>
 				poly(
 					[
-						[-9, -77],
-						[9, -77],
-						[0, -77 + 14 + (l % 4) * 4]
+						[-7, 0],
+						[7, 0],
+						[0, 9 + (l % 4) * 3]
 					],
 					'#6b5f68'
 				)
 			);
+		// Fissures dans la roche, au-dessus de chaque stalactite : elles montent avec elle, et restent.
+		CAVE.spots.forEach((l, i) => {
+			const { crack, fell } = game.rocks[i],
+				grown = fell > 0 ? 1 : Math.min(1, crack * 1.15);
+			if (grown < 0.08) return;
+			const [trunk, ...branches] = fissures[i];
+			const base = (x: number) => floor(l + x) - 79;
+			const draw = (path: readonly Point[], part: number, width: number) => {
+				const n = Math.max(1, Math.round((path.length - 1) * part));
+				line(
+					path.slice(0, n + 1).map(([x, y]): Point => [c.x + l + x, base(x) + y]),
+					width,
+					'#3a2f33'
+				);
+			};
+			draw(trunk, grown, 3.4);
+			branches.forEach((branch, k) => draw(branch, Math.max(0, (grown - 0.35 - k * 0.15) / 0.5), 2.4));
+		});
+		CAVE.spots.forEach((l, i) => {
+			const { crack, fell } = game.rocks[i],
+				falling = fell > 0 ? game.t - fell : -1,
+				ceiling = floor(l) - 79,
+				long = 31 + ((i * 7) % 3) * 4;
+			if (falling > CAVE.drop) {
+				// Tombée : il n'en reste que des débris au sol, et une cassure nette à la voûte.
+				for (let k = 0; k < 4; k += 1)
+					placed(c.x + l + (k - 1.5) * 11, floor(l + (k - 1.5) * 11) - 1, () =>
+						poly(
+							[
+								[-6, 0],
+								[-1, -8 - ((k * 5) % 6)],
+								[6, 0]
+							],
+							'#7d7079'
+						)
+					);
+				return;
+			}
+			const shake = still && falling < 0 && crack > 0.12 ? Math.sin(game.t * 46 + i) * (0.6 + crack * 2.6) : 0,
+				drop = falling >= 0 ? 62 * (falling / CAVE.drop) ** 2 : crack > 0.75 ? 2 : 0;
+			placed(c.x + l + shake, ceiling + drop, () => {
+				// Elle chauffe en se fissurant : le danger se voit aussi sans tremblement.
+				poly(
+					[
+						[-13, -2],
+						[13, -2],
+						[5, long * 0.55],
+						[0, long]
+					],
+					mix('#5d525b', '#d08a5a', Math.min(1, Math.max(0, crack)) ** 1.5)
+				);
+				poly(
+					[
+						[-13, -2],
+						[-3, -2],
+						[0, long]
+					],
+					'#4d434b'
+				);
+				if (crack > 0.4) line([[-9, 6], [-1, 9], [2, 4], [8, 8]], 1.6, '#2c2429');
+				if (crack > 0.7) line([[-5, 15], [1, 13], [4, 18]], 1.6, '#2c2429');
+			});
+			if (crack > 0.12 && falling < 0)
+				for (let k = 0; k < 5; k += 1) {
+					const f = still ? (game.t * 1.5 + k * 0.21) % 1 : 0.2 + k * 0.15;
+					ctx.globalAlpha = Math.min(1, crack * 1.2) * (1 - f);
+					disc(c.x + l + (k - 2) * 4, ceiling + 12 + f * 52, 1.6, '#cdbfc4');
+				}
+			ctx.globalAlpha = 1;
+		});
+	}
+	/** Le bruit, vu : des ronds partent des roues et montent vers la voûte, plus larges quand on force. */
+	function din(still: number) {
+		const loud = noise(game) * (pushing ? 1 : 0.35);
+		if (loud < 0.06) return;
+		const y = riderY(game, game.x) - 8;
+		for (let k = 0; k < 3; k += 1) {
+			const f = still ? (game.t * 1.5 + k / 3) % 1 : (k + 1) / 4;
+			ctx.globalAlpha = (1 - f) * 0.55 * loud;
+			ctx.beginPath();
+			ctx.arc(game.x, y, 14 + f * (34 + loud * 80), Math.PI * 1.08, Math.PI * 1.92);
+			ctx.lineWidth = 2.5;
+			ctx.strokeStyle = '#fcf7f8';
+			ctx.stroke();
+		}
+		ctx.globalAlpha = 1;
 	}
 	function decorLate(c: Crossing, k: PathIndex) {
 		const p = c.paths[k];
@@ -1417,6 +1541,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		hop -= afloat * 8;
 		const depth = cable || game.cavern ? 0 : (sinks[game.vehicle] ?? 0) * snowAt(game);
 		hop -= depth;
+		if (inCave(game)) din(still);
 		if (game.kiteOpen && still) hop += 4 + Math.sin(game.t * 6) * 4;
 		if (game.stopped && game.stopKind === 'foudre') col = { ...col, rider: '#85858f', helmet: '#5d5d68' };
 		placed(
@@ -1510,7 +1635,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					ctx.lineWidth = 3;
 					ctx.strokeStyle = '#202030';
 					ctx.fillStyle = '#fff';
-					const m = { verre: 'pssst…', tronc: 'ouille', foudre: 'bzzz', '': '' }[game.stopKind];
+					const m = { verre: 'pssst…', tronc: 'ouille', foudre: 'bzzz', roche: 'bong !', '': '' }[game.stopKind];
 					ctx.strokeText(m, 0, -88);
 					ctx.fillText(m, 0, -88);
 				}

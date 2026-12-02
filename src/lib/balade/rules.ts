@@ -6,6 +6,7 @@
 
 export type VehicleId = 'start' | 'mono' | 'hover' | 'skate' | 'vtt' | 'route' | 'scoot' | 'ski' | 'glider' | 'jet' | 'bear';
 export type Hazard = 'tronc' | 'verre';
+export type Mishap = Hazard | 'foudre' | 'roche';
 export type Extra = 'kite' | 'jet';
 /** 0 : surface, 1 : galerie courte, 2 : galerie profonde. */
 export type PathIndex = 0 | 1 | 2;
@@ -19,6 +20,7 @@ export type GameEvent =
 	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
 	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
 	| { type: 'gallop' | 'unison' | 'charging' | 'leap' | 'short' | 'splash' }
+	| { type: 'cave' | 'bong' | 'dash' }
 	| { type: 'sign' | 'fork' | 'trail' | 'cloud' | 'summit' | 'skis' | 'kicker' | 'grotto' | 'cavern' | 'home' }
 	| { type: 'grove' | 'leave' | 'mount' | 'swim' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
@@ -80,7 +82,13 @@ export type Game = {
 	boost: number;
 	stopped: number;
 	stoppedFor: number;
-	stopKind: Hazard | 'foudre' | '';
+	stopKind: Mishap | '';
+	/** Accidents du voyage, dans l'ordre : ils laissent une trace jusqu'à l'arrivée. */
+	hits: Mishap[];
+	/** Stalactites : fissure de 0 à 1, et instant de la chute. */
+	rocks: { crack: number; fell: number }[];
+	/** Vacarme accumulé dans la grotte, de 0 à 1. */
+	echo: number;
 	places: string[];
 	/** Lieux dont l'objet a été ramassé : il ne réapparaît pas après un demi-tour. */
 	taken: string[];
@@ -464,6 +472,61 @@ export function weatherAt(x: number) {
 	};
 }
 export const sheltered = (g: Game) => g.path > 0 && depthAt(g.path, g.x - crossings[g.index].x) > 40;
+/**
+ * Grotte claire : le bruit (la vitesse, au-delà de `quiet`) fissure les stalactites à portée. Doucement, rien
+ * ne bouge. Vite, elles cèdent derrière ; entre les deux, elles tombent dessus. Mais le vacarme s'accumule
+ * (`echo`) et les fait céder de plus en plus tôt : il faut lâcher un instant avant de relancer.
+ */
+export const CAVE = {
+	crossing: 1,
+	path: 2 as PathIndex,
+	/** Abscisses locales des stalactites. */
+	spots: [470, 585, 700, 805, 920, 1035, 1140, 1255, 1370, 1475],
+	quiet: 125,
+	reach: 175,
+	crack: 1.05,
+	echo: 0.85,
+	grow: 0.34,
+	calm: 0.9,
+	drop: 0.42,
+	exit: 1560
+};
+export const inCave = (g: Game) => g.index === CAVE.crossing && g.path === CAVE.path;
+export const noise = (g: Game) => (inCave(g) ? Math.max(0, Math.min(1, (g.v - CAVE.quiet) / 120)) : 0);
+function stepCave(g: Game, dt: number, last: number, pushing: boolean) {
+	const c = crossings[CAVE.crossing],
+		local = g.x - c.x,
+		loud = noise(g);
+	if (last - c.x < 330 && local >= 330) g.events.push({ type: 'cave' });
+	if (local < 330) return;
+	g.echo = Math.max(0, Math.min(1, g.echo + (pushing && loud > 0.1 ? CAVE.grow * loud : -CAVE.calm) * dt));
+	for (let i = 0; i < CAVE.spots.length; i += 1) {
+		const rock = g.rocks[i],
+			ahead = CAVE.spots[i] - local;
+		if (rock.fell > 0) {
+			const since = g.t - rock.fell;
+			if (since > 0.1 && since < CAVE.drop && Math.abs(ahead) < 17) {
+				fall(g, 'roche');
+				g.echo = 0;
+				g.events.push({ type: 'bong' });
+				return;
+			}
+			continue;
+		}
+		if (ahead > CAVE.reach || ahead < -110) continue;
+		// Lâcher → étouffe le bruit : on roule sur son élan, presque en silence.
+		const din = pushing ? 1 : 0.45 * Math.min(1, loud + 0.35);
+		if (loud > 0.05) rock.crack += CAVE.crack * din * (1 + CAVE.echo * g.echo) * (ahead < 0 ? 1.6 : 1) * dt;
+		else rock.crack = Math.max(0, rock.crack - 0.9 * dt);
+		if (rock.crack >= 1) rock.fell = g.t;
+	}
+	// Sorti à fond, sans une bosse : l'effondrement nous pousse dehors.
+	if (last - c.x < CAVE.exit && local >= CAVE.exit && !g.hits.includes('roche') && g.echo > 0.45) {
+		g.surge = 1.6;
+		g.surgeV = Math.min(520, g.v * 1.55);
+		g.events.push({ type: 'dash' });
+	}
+}
 export function createGame(): Game {
 	return {
 		phase: 'ride',
@@ -487,6 +550,9 @@ export function createGame(): Game {
 		stopped: 0,
 		stoppedFor: 1,
 		stopKind: '',
+		hits: [],
+		rocks: CAVE.spots.map(() => ({ crack: 0, fell: -9 })),
+		echo: 0,
 		places: [],
 		taken: [],
 		reading: 0,
@@ -577,7 +643,8 @@ export function choose(g: Game, path?: PathIndex) {
 	}
 }
 /** Mésaventure : de 1 à 2,5 s selon la vitesse. */
-function fall(g: Game, kind: Hazard | 'foudre') {
+function fall(g: Game, kind: Mishap) {
+	g.hits.push(kind);
 	const hard = Math.max(0, Math.min(1, (g.v - defaults.safe) / 250));
 	g.stopped = g.stoppedFor = defaults.mishap * (0.5 + 0.75 * hard);
 	g.stopKind = kind;
@@ -1178,6 +1245,10 @@ export function step(
 			}
 	const data = c.paths[g.path],
 		s = shapes[g.path];
+	if (inCave(g)) {
+		stepCave(g, dt, last, sprint);
+		if (g.stopped > 0) return;
+	}
 	if (data.hazard && at(s.hazard)) {
 		const now = vehicles[g.vehicle];
 		if (now.good.includes(data.hazard)) {

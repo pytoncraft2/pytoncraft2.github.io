@@ -69,6 +69,7 @@
 	/** Clairière trouvée pendant ce voyage « À mon rythme ». */
 	let groveSeen = $state(false);
 	let endTitle = $state('');
+	let endNote = $state('');
 	/** Dernier voyage fait « À mon rythme » : « Recommencer » y revient. */
 	let walked = $state(false);
 
@@ -271,6 +272,15 @@
 				say('Une clairière secrète…');
 				notice = 'Clairière secrète. Un feu y brûle, et quelque chose d’énorme dort au fond.';
 				break;
+			case 'cave':
+				// La voûte parle d'elle-même ; seul le lecteur d'écran a besoin de mots.
+				notice = 'Une grotte. Le bruit fait trembler les stalactites : lâcher l’accélération les calme.';
+				break;
+			case 'bong':
+				say('Bong !');
+				break;
+			case 'dash':
+				break;
 			case 'stylish':
 				say(event.hazard === 'tronc' ? 'Par-dessus le tronc !' : 'Le verre ne lui fait rien !');
 				break;
@@ -302,7 +312,7 @@
 
 	type SimpleEvent = Exclude<
 		GameEvent['type'],
-		'place' | 'sign' | 'glide' | 'fork' | 'grotto' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
+		'place' | 'sign' | 'cave' | 'bong' | 'dash' | 'glide' | 'fork' | 'grotto' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
 	>;
 	const messages: Record<SimpleEvent, string> = {
 		kite: 'Cerf-volant ! Il s’ouvre vent dans le dos, avec →',
@@ -349,8 +359,17 @@
 		glide: 'L’autre rive !'
 	};
 
+	/** L'état dans lequel on arrive : ni score ni échec. */
+	function condition(hits: number) {
+		if (!hits) return 'Arrivé en pleine forme !';
+		if (hits === 1) return 'Arrivé un peu cabossé !';
+		return hits < 4 ? 'Arrivé cabossé !' : 'En miettes, mais arrivé !';
+	}
+
 	function finish(ending: Ending) {
-		endTitle = ending ? titles[ending] : 'Belle balade !';
+		endTitle = condition(game.hits.length);
+		// Le grand saut de l'ours mérite d'être dit aussi.
+		endNote = ending === 'leap' || ending === 'swim' ? titles[ending] : '';
 		void show('end');
 	}
 
@@ -662,6 +681,7 @@
 			{@render links()}
 		{:else if screen === 'end'}
 			<h2 id="balade-title" class="ds-h2" tabindex="-1" data-focus>{endTitle}</h2>
+			{#if endNote}<p>{endNote}</p>{/if}
 			<button class="action primary wide" type="button" onclick={walked ? beginWalk : begin}>Recommencer</button>
 			{@render links()}
 		{:else if screen === 'walk'}
