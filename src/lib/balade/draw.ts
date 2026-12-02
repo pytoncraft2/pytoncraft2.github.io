@@ -222,6 +222,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		face: Point = [0, 0],
 		/** Bassin du skieur : avec l'épaule, il donne l'axe du dos où s'accroche le véhicule porté. */
 		waist: Point = [0, 0],
+		/** Main avant, en pixels du canevas, posée par le dessin du bras : le fil du cerf-volant y part. */
+		grip: DOMPoint | null = null,
 		rush = 0,
 		kiteShow = 0,
 		ambient = -9;
@@ -321,6 +323,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		}
 	}
 	/** Penche le buste autour des hanches : le véhicule, les pieds et les mains au guidon ne bougent pas. */
+	/** Retient où finit le bras, quelle que soit la pose ou l'inclinaison du dessin. */
+	function hold(p: Point): Point {
+		grip = ctx.getTransform().transformPoint(new DOMPoint(p[0], p[1]));
+		return p;
+	}
 	function bend(hx: number, hy: number) {
 		const cos = Math.cos(lean),
 			sin = Math.sin(lean);
@@ -411,16 +418,15 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				shoulder = body(6 + low, -50 + low);
 				line([[-8, -35], body(6 + low, -52 + low)], 3.5, col.rider);
 				if (!cheering)
-					if (!cheering)
-						line(
-							[
-								body(6 + low, -50 + low),
-								body(12 + low / 2, kind === 'route' ? -38 : -41),
-								kind === 'route' ? [25.5, -34] : [19, -37]
-							],
-							3.5,
-							col.rider
-						);
+					line(
+						[
+							body(6 + low, -50 + low),
+							body(12 + low / 2, kind === 'route' ? -38 : -41),
+							hold(kind === 'route' ? [25.5, -34] : [19, -37])
+						],
+						3.5,
+						col.rider
+					);
 				head(...body(10 + low, -60 + low));
 			}
 		} else if (kind === 'mono') {
@@ -450,7 +456,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				const body = bend(0, -41);
 				shoulder = body(sway, -57);
 				line([[0, -41], body(sway, -59)], 3.5, col.rider);
-				if (!cheering) line([body(-13, -54 + sway), body(sway, -57), body(13, -54 - sway)], 3.5, col.rider);
+				if (!cheering) line([body(-13, -54 + sway), body(sway, -57), hold(body(13, -54 - sway))], 3.5, col.rider);
 				head(...body(sway + 1, -67));
 			}
 		} else if (kind === 'skate' || kind === 'hover') {
@@ -493,7 +499,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				const body = bend(0, hip);
 				shoulder = body(4, hip - 17);
 				line([[0, hip], body(4, hip - 19)], 3.5, col.rider);
-				if (!cheering) line([body(-9, hip - 10), body(4, hip - 17), body(16, hip - 11)], 3.5, col.rider);
+				if (!cheering) line([body(-9, hip - 10), body(4, hip - 17), hold(body(16, hip - 11))], 3.5, col.rider);
 				head(...body(6, hip - 27));
 			}
 		} else if (kind === 'glider') {
@@ -562,7 +568,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					col.rider
 				);
 				shoulder = [0, bar - 15];
-				line([shoulder, [6, bar - 6], [8, bar]], 3.5, col.rider);
+				line([shoulder, [6, bar - 6], hold([8, bar])], 3.5, col.rider);
 				head(9, bar - 18);
 			}
 		} else if (kind === 'ski') {
@@ -588,7 +594,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				line([[-5, hip], neck], 3.5, col.rider);
 				if (!cheering) {
 					const hand: Point = [neck[0] + 9 + plant * 5, neck[1] + 12 - tuck * 6];
-					line([neck, hand], 3.5, col.rider);
+					line([neck, hold(hand)], 3.5, col.rider);
 					// Bâtons : plantés debout, couchés sous le bras en schuss.
 					line([hand, [hand[0] - 10 - tuck * 24, Math.min(-1, hand[1] + 24 - tuck * 18)]], 1.8, col.bike);
 				}
@@ -604,21 +610,34 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						col.bike
 					);
 		} else if (kind === 'scoot') {
-			const kick = Math.sin(spin / 40);
+			// Pousser : le pied d'appel se pose au sol, glisse vers l'arrière, puis revient en l'air. En roue
+			// libre, les deux pieds restent sur le plateau ; au freinage, le pied arrière écrase le garde-boue.
+			const kicking = withRider ? effort * (1 - braked) : 0,
+				pressing = withRider ? braked : 0,
+				// Un seul mouvement continu : le pied ralentit à chaque bout de sa course au lieu de repartir sec.
+				// Première moitié au sol, vers l'arrière ; seconde en l'air, vers l'avant.
+				turn = t * 1.4 * Math.PI * 2,
+				lift = Math.sin(turn) < 0 ? Math.sin(turn) ** 2 * 11 : 0;
 			disc(-21, -6, 6, col.bike);
 			disc(21, -6, 6, col.bike);
+			// Garde-boue : il sert de frein, et plie un peu sous le pied.
+			ctx.beginPath();
+			ctx.arc(-21, -6 + pressing * 1.5, 8.5, -Math.PI * 0.95, -Math.PI * 0.3);
+			ctx.lineWidth = 3;
+			ctx.strokeStyle = '#d9e2e6';
+			ctx.stroke();
+			// Plateau d'un axe à l'autre, potence partant de l'axe avant.
 			line(
 				[
-					[-22, -9],
-					[15, -9],
-					[20, -8]
+					[-24, -7],
+					[21, -7]
 				],
 				3.5,
 				'#4f9d69'
 			);
 			line(
 				[
-					[21, -7],
+					[21, -6],
 					[15, -44]
 				],
 				3,
@@ -626,20 +645,28 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			);
 			line(
 				[
-					[11, -45],
-					[19, -44]
+					[10, -44],
+					[20, -44]
 				],
 				3,
 				'#4f9d69'
 			);
 			if (withRider) {
-				const hip = -35 + crouch * 5;
-				leg(-4, hip, -10 - kick * 8, -10 - Math.max(0, kick) * 5, 14, 14);
-				leg(-4, hip, 2, -11, 13, 13);
+				// Pour atteindre le sol, la jambe d'appui plie : le bassin descend.
+				const hip = -35 + Math.max(crouch * 5, kicking * (7.5 - 1.5 * Math.cos(turn)), pressing * 4);
+				const rest: Point = [-12, -9],
+					kickAt: Point = [-9 + 9 * Math.cos(turn), -1.5 - lift],
+					brakeAt: Point = [-24, -15.5 + pressing * 1.5],
+					foot: Point = [
+						rest[0] + (kickAt[0] - rest[0]) * kicking + (brakeAt[0] - rest[0]) * pressing,
+						rest[1] + (kickAt[1] - rest[1]) * kicking + (brakeAt[1] - rest[1]) * pressing
+					];
+				leg(-4, hip, foot[0], foot[1], 14, 14);
+				leg(-4, hip, 2, -9, 13, 13);
 				const body = bend(-4, hip);
 				shoulder = body(1, hip - 17);
 				line([[-4, hip], body(1, hip - 19)], 3.5, col.rider);
-				if (!cheering) line([body(1, hip - 17), body(8, hip - 9), [14, -44]], 3.5, col.rider);
+				if (!cheering) line([body(1, hip - 17), body(8, hip - 9), hold([14, -44])], 3.5, col.rider);
 				head(...body(4, hip - 27));
 			}
 		} else {
@@ -691,7 +718,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						[
 							[2, y - 34],
 							[9, y - 26],
-							[15, y - 30]
+							hold([15, y - 30])
 						],
 						3.5,
 						col.rider
@@ -773,7 +800,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			shoulder = body(2, hip - 17);
 			leg(-2, hip, 12, hip + 17, 13, 13);
 			line([[-2, hip], body(2, hip - 19)], 3.5, col.rider);
-			if (game.phase !== 'shore') line([body(2, hip - 17), body(10, hip - 8), [19, hip - 2]], 3.5, col.rider);
+			if (game.phase !== 'shore') line([body(2, hip - 17), body(10, hip - 8), hold([19, hip - 2])], 3.5, col.rider);
 			head(...body(5, hip - 27));
 		}
 		ctx.restore();
@@ -1660,6 +1687,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		hop -= depth;
 		if (inCave(game)) din(still);
 		if (game.kiteOpen && still) hop += 4 + Math.sin(game.t * 6) * 4;
+		grip = null;
 		if (game.stopped && game.stopKind === 'foudre') col = { ...col, rider: '#85858f', helmet: '#5d5d68' };
 		placed(
 			game.x,
@@ -1781,17 +1809,21 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			const bx = game.x - 9,
 				by = y - hop - 47;
 			if (kiteShow < 0.5) placed(bx, by, () => foldedKite(game.burn > 0), -0.5);
+			// Le fil part de la main, telle que le bras vient d'être dessiné ; à défaut, du buste.
+			const held = grip ? ctx.getTransform().inverse().transformPoint(grip) : null,
+				hx = held ? held.x : game.x + 8,
+				hy = held ? held.y : y - hop - 56;
 			if (kiteShow > 0.02) {
-				const kx = game.x + 8 + 87 * kiteShow,
-					ky = y - hop - 56 - 109 * kiteShow;
+				const kx = hx + 87 * kiteShow,
+					ky = hy - 109 * kiteShow;
 				ctx.globalAlpha = Math.min(1, kiteShow * 1.5);
-				drawKite(kx, ky, '#d0475a', still ? game.t : 0, game.x + 8, y - hop - 56);
+				drawKite(kx, ky, '#d0475a', still ? game.t : 0, hx, hy);
 				ctx.globalAlpha = 1;
 			}
 			if (game.kiteOpen && game.charge - CHARGE.wait > CHARGE.crackle) {
 				for (let i = 1; i < 5; i += 1) {
-					const px = game.x + 8 + (i * 87) / 5,
-						py = y - 56 - (i * 109) / 5,
+					const px = hx + (i * 87) / 5,
+						py = hy - (i * 109) / 5,
 						j = still ? Math.sin(game.t * 9 + i * 2) * 4 : 2;
 					line(
 						[
@@ -2688,15 +2720,20 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			});
 		}
 	}
-	/** À pied : le cycliste marche derrière son véhicule et le pousse. */
+	/**
+	 * À pied : le cycliste marche derrière son véhicule et le pousse, la main sur la selle. La trottinette n'en
+	 * a pas : elle marche à côté de lui, reculée pour que la main tienne le guidon.
+	 */
 	function pushed(kind: VehicleId, t: number) {
-		placed(8, 0, () => drawVehicle(kind, game.spin, false, t, 0));
+		const scoot = kind === 'scoot',
+			hand: Point = scoot ? [2, -43] : [0, -36];
+		placed(scoot ? -14 : 8, 0, () => drawVehicle(kind, game.spin, false, t, 0));
 		const step = Math.sin(game.x / 7);
 		leg(-26, -27, -27 + step * 8, -1 - Math.max(0, step) * 3, 14, 14);
 		leg(-26, -27, -27 - step * 8, -1 - Math.max(0, -step) * 3, 14, 14);
 		shoulder = [-18, -44];
 		line([[-26, -27], shoulder], 3.5, col.rider);
-		line([shoulder, [-10, -38], [0, -36]], 3.5, col.rider);
+		line([shoulder, [-10, -38], hold(hand)], 3.5, col.rider);
 		head(-13, -53);
 	}
 	function target(still: number) {
