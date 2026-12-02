@@ -1283,9 +1283,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			? 1
 			: smooth((when / CLIFF - 0.42) / 0.48) * (1 - 0.3 * smooth((when - CLIFF - 300) / 2300));
 		col = blend(dusk);
-		const scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560),
+		// `let` : à l'arrivée, le paysage se rapproche du cycliste (voir plus bas), pas le ciel.
+		let scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560),
 			ahead = w / scale;
-		const cam =
+		let cam =
 				game.x -
 				ahead * (0.2 - rush * 0.08 - drive * 0.03 + (1 - facing) * 0.15 * (reduced ? 0 : 1)),
 			framing = Math.min(h * 0.5 - 265 * scale, h - 92 - 460 * scale),
@@ -1366,6 +1367,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		if (above > 0) cloudSea(w, h, horizon, (cam + game.pan) * still, above);
 		if (game.phase === 'shore') fireworks(w, horizon, still);
 
+		// À l'arrivée, la caméra s'approche du cycliste, posé en bas : le ciel et ses fusées ne bougent pas.
+		const arrived = game.phase === 'shore' ? (reduced ? 1 : smooth((SHOW - game.rest - 1.8) / 2.6)) : 0;
+		if (arrived > 0) {
+			const close = scale * (1 + ((game.vehicle === 'bear' ? 1.4 : 1.85) - 1) * arrived);
+			cam += (game.x - (w / close) * 0.42 - cam) * arrived;
+			oy += (h * 0.82 - game.y * close - oy) * arrived;
+			scale = close;
+			ahead = w / scale;
+			view = { scale, cam, oy };
+		}
 		// L'impact secoue le paysage un court instant.
 		const jolt = game.ending === 'leap' && still ? Math.max(0, 1 - (game.t - game.groundAt) / 0.45) : 0;
 		ctx.translate(0, oy + Math.sin(game.t * 60) * 7 * jolt);

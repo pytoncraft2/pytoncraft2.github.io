@@ -653,7 +653,11 @@
 	{/snippet}
 
 	<dialog
-		class={{ low: screen === 'walk', card: screen === 'start' || screen === 'pause' || screen === 'end' }}
+		class={{
+			low: screen === 'walk',
+			card: screen === 'start' || screen === 'pause' || screen === 'end',
+			arrival: screen === 'end'
+		}}
 		aria-labelledby="balade-title"
 		oncancel={onDialogCancel}
 		onclose={onDialogClose}
@@ -901,6 +905,15 @@
 
 	dialog.card > * {
 		margin: 0;
+	}
+
+	/* À l'arrivée, l'écran de fin se pose en haut : le cycliste, rapproché, reste visible en bas. */
+	dialog.card.arrival {
+		margin-block: max(var(--spacing-4), 6dvh) auto;
+	}
+
+	dialog.card.arrival::backdrop {
+		background: transparent;
 	}
 
 	dialog::backdrop {
