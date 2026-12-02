@@ -14,6 +14,8 @@ import {
 	GROVE,
 	LAKE,
 	LEAP,
+	RING,
+	RINGS,
 	LANDING,
 	SHOW,
 	SIGN,
@@ -228,6 +230,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	let opened = new Map<string, number>();
 	/** Grotte claire : instant où chaque section s'est écroulée derrière nous, ou rien. */
 	let fallen = new Map<number, number>();
+	/** Instant où chaque cercle a été traversé, pour ses étincelles. */
+	let crossed = new Map<number, number>();
 
 	let col: Palette = day;
 	const line = (points: readonly Point[], width: number, color: string | CanvasGradient) => {
@@ -1579,6 +1583,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.globalAlpha = 1;
 		}
 		if (right > CLIFF && left < FAR) mist(left, right, bottom, still, 0.28);
+		rings(left, right, still, false);
 
 		// Le corps répond aussitôt à la commande : c'est lui, et non le bouton, qui montre l'effort.
 		braked += ((braking ? 1 : 0) - braked) * 0.15;
@@ -1736,6 +1741,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		);
 		if (depth > 0.2 && !foot) powder(depth);
 		if (game.alp) wisps(left, right, still);
+		rings(left, right, still, true);
 		if (game.phase === 'swim') mist(left, right, bottom, still, 0.45);
 		if (game.hasJet && !airborne) placed(game.x - 13, y - hop - 42, foldedJet, -0.2);
 		water(left, right, still);
@@ -2673,6 +2679,38 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		);
 		ctx.globalAlpha = 1;
 	}
+	/**
+	 * Cercles de la traversée, vus de profil : une moitié derrière le voyageur, l'autre devant, pour qu'on
+	 * passe dedans. Dorés tant qu'ils attendent, verts et étincelants une fois traversés, pâles si manqués.
+	 */
+	function rings(left: number, right: number, still: number, front: boolean) {
+		if (game.vehicle === 'bear' || game.phase === 'leap' || game.phase === 'swim') return;
+		// Centré sur le pilote, pas sur ses pieds : la règle mesure la hauteur des pieds.
+		RINGS.forEach(([x, feet], i) => {
+			const y = feet - (game.vehicle === 'jet' || game.hasJet ? 40 : 30);
+			if (x < left - 40 || x > right + 40) return;
+			const state = game.rings[i];
+			if (state > 0 && !crossed.has(i)) crossed.set(i, game.t);
+			const since = state > 0 ? game.t - (crossed.get(i) ?? 0) : 9,
+				pulse = still && !state ? 1 + Math.sin(game.t * 3 + i) * 0.06 : 1;
+			ctx.globalAlpha = state < 0 ? 0.3 : 1;
+			ctx.beginPath();
+			ctx.ellipse(x, y, 12 * pulse, (RING + 16) * pulse, 0, front ? -Math.PI / 2 : Math.PI / 2, front ? Math.PI / 2 : (Math.PI * 3) / 2);
+			ctx.lineWidth = front ? 6 : 5;
+			ctx.strokeStyle = state > 0 ? '#9be3b4' : state < 0 ? '#fcf7f8' : '#f2b45a';
+			ctx.stroke();
+			ctx.globalAlpha = 1;
+			if (front && since < 0.8) {
+				const f = since / 0.8;
+				for (let k = 0; k < 10; k += 1) {
+					const a = (k / 10) * Math.PI * 2;
+					ctx.globalAlpha = 1 - f;
+					disc(x + Math.cos(a) * (12 + f * 46), y + Math.sin(a) * (RING + f * 40), 2.6, k % 2 ? '#ffe27a' : '#9be3b4');
+				}
+				ctx.globalAlpha = 1;
+			}
+		});
+	}
 	/** Véhicule porté sur le dos, à skis. */
 	function onBack(kind: VehicleId) {
 		const tuck = effort;
@@ -3068,6 +3106,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			gustAt = panned = 0;
 			opened = new Map();
 			fallen = new Map();
+			crossed = new Map();
 			drive = 0;
 			ambient = -9;
 		},

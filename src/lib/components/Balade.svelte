@@ -280,6 +280,7 @@
 				say('Bong !');
 				break;
 			case 'dash':
+			case 'ring':
 				break;
 			case 'stylish':
 				say(event.hazard === 'tronc' ? 'Par-dessus le tronc !' : 'Le verre ne lui fait rien !');
@@ -312,7 +313,7 @@
 
 	type SimpleEvent = Exclude<
 		GameEvent['type'],
-		'place' | 'sign' | 'cave' | 'bong' | 'dash' | 'glide' | 'fork' | 'grotto' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
+		'place' | 'sign' | 'cave' | 'bong' | 'dash' | 'ring' | 'glide' | 'fork' | 'grotto' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
 	>;
 	const messages: Record<SimpleEvent, string> = {
 		kite: 'Cerf-volant ! Il s’ouvre vent dans le dos, avec →',
@@ -369,14 +370,10 @@
 	function finish(ending: Ending) {
 		endTitle = condition(game.hits.length);
 		// Le grand saut de l'ours mérite d'être dit aussi.
+		const aimed = game.landing === 2 ? 'Pile dans la cible !' : game.landing === 1 ? 'Dans la cible !' : '',
+			ringed = game.rings.every((ring) => ring > 0) ? 'Tous les cercles !' : '';
 		endNote =
-			ending === 'leap' || ending === 'swim'
-				? titles[ending]
-				: game.landing === 2
-					? 'Pile dans la cible !'
-					: game.landing === 1
-						? 'Dans la cible !'
-						: '';
+			ending === 'leap' || ending === 'swim' ? titles[ending] : [ringed, aimed].filter(Boolean).join(' ');
 		void show('end');
 	}
 

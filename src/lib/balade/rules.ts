@@ -20,7 +20,7 @@ export type GameEvent =
 	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
 	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
 	| { type: 'gallop' | 'unison' | 'charging' | 'leap' | 'short' | 'splash' }
-	| { type: 'cave' | 'bong' | 'dash' }
+	| { type: 'cave' | 'bong' | 'dash' | 'ring' }
 	| { type: 'sign' | 'fork' | 'trail' | 'cloud' | 'summit' | 'skis' | 'kicker' | 'grotto' | 'cavern' | 'home' }
 	| { type: 'grove' | 'leave' | 'mount' | 'swim' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
@@ -83,6 +83,8 @@ export type Game = {
 	stopped: number;
 	stoppedFor: number;
 	stopKind: Mishap | '';
+	/** Cercles de la traversée : 0 à venir, 1 traversé, -1 manqué. */
+	rings: number[];
 	/** Note de l'atterrissage en deltaplane, ou -1. */
 	landing: number;
 	/** Accidents du voyage, dans l'ordre : ils laissent une trace jusqu'à l'arrivée. */
@@ -553,6 +555,7 @@ export function createGame(): Game {
 		stoppedFor: 1,
 		stopKind: '',
 		landing: -1,
+		rings: RINGS.map(() => 0),
 		hits: [],
 		rocks: CAVE.spots.map(() => ({ crack: 0, fell: -9 })),
 		echo: 0,
@@ -744,6 +747,19 @@ export const FLIGHT = {
  * se pose de lui-même pour ne jamais survoler la rive sans fin.
  */
 export const TARGET = { x: FAR + 470, bull: 30, ring: 90, past: 700, soft: 65, skid: 0.9 };
+/**
+ * Cercles de la traversée, en vague au-dessus du vide (abscisse, hauteur). Le dernier, sur l'autre rive,
+ * met en position pour freiner au-dessus de la cible. Aucun n'est obligatoire.
+ */
+export const RINGS: readonly (readonly [number, number])[] = [
+	[CLIFF + 380, 215],
+	[CLIFF + 800, 300],
+	[CLIFF + 1250, 205],
+	[CLIFF + 1700, 320],
+	[CLIFF + 2150, 250],
+	[FAR + 270, 205]
+];
+export const RING = 30;
 /** Note d'un atterrissage : 2 au centre, 1 dans l'anneau, 0 à côté. */
 export const aim = (x: number) => {
 	const off = Math.abs(x - TARGET.x);
@@ -777,8 +793,14 @@ function stepFlight(g: Game, dt: number, braking: boolean, pushing: boolean, lif
 		g.v += Math.max(-170 * dt, Math.min(170 * dt, target - g.v));
 		g.vy = Math.max(-f.climb, Math.min(f.sink, g.vy + (g.lifting ? -f.lift : f.gravity) * dt));
 	}
+	const from = g.x;
 	g.x += g.v * dt;
 	g.y += g.vy * dt;
+	RINGS.forEach(([x, y], i) => {
+		if (g.rings[i] || from >= x || g.x < x) return;
+		g.rings[i] = Math.abs(g.y - y) < RING ? 1 : -1;
+		if (g.rings[i] > 0) g.events.push({ type: 'ring' });
+	});
 	if (g.y < f.ceiling) {
 		g.y = f.ceiling;
 		g.vy = Math.max(0, g.vy);
