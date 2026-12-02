@@ -15,6 +15,7 @@ import {
 	LAKE,
 	LEAP,
 	RING,
+	SECRETS,
 	RINGS,
 	LANDING,
 	SHOW,
@@ -1747,6 +1748,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		if (depth > 0.2 && !foot) powder(depth);
 		if (game.alp) wisps(left, right, still);
 		rings(left, right, still, true);
+		secrets(still);
 		if (game.phase === 'swim') mist(left, right, bottom, still, 0.45);
 		if (game.hasJet && !airborne) placed(game.x - 13, y - hop - 42, foldedJet, -0.2);
 		water(left, right, still);
@@ -2546,6 +2548,49 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				);
 		}
 		line(floor, 5, '#e8f6fc');
+		// Le mot gravé dans la glace : net à petite vitesse, qui se brouille puis s'efface quand on va vite.
+		// Il suit le sol lettre par lettre, à hauteur constante : il reste ainsi entier dans la grotte.
+		const legible = 1 - smooth((game.v - SECRETS.read + 40) / 160);
+		ctx.font = 'italic 700 24px system-ui';
+		const wide = ctx.measureText(SECRETS.text).width,
+			first = SECRETS.carve - wide / 2;
+		if (shown > 0.02 && right > ALP.x + first - 40 && left < ALP.x + first + wide + 40) {
+			const along = (u: number) => {
+				const tilt = Math.atan((cavernY(u + 12) - cavernY(u - 12)) / 24);
+				return { x: ALP.x + u, y: cavernY(u) - 40, tilt };
+			};
+			// Un bandeau de glace plus sombre, comme une plaque taillée : il dit « quelque chose est là ».
+			const band: Point[] = [];
+			for (let u = first - 18; u <= first + wide + 18; u += 12) {
+				const p = along(u);
+				band.push([p.x, p.y - 8]);
+			}
+			ctx.globalAlpha = shown * 0.55;
+			ctx.lineCap = 'round';
+			line(band, 38, '#8cc0d8');
+			// À toute allure, les lettres tremblent et pâlissent ; en ralentissant, elles deviennent nettes.
+			const blur = (1 - legible) * (still ? 9 : 4),
+				copies = blur > 1 ? 3 : 1;
+			ctx.textAlign = 'left';
+			for (let k = 0; k < copies; k += 1) {
+				const back = copies > 1 ? (k / (copies - 1)) * blur : 0;
+				ctx.globalAlpha = shown * (copies > 1 ? 0.3 + 0.4 * legible : 1);
+				let offset = 0;
+				for (const letter of SECRETS.text) {
+					const size = ctx.measureText(letter).width,
+						p = along(first + offset + size / 2 - back);
+					placed(p.x, p.y, () => {
+						if (k === 0 && legible > 0.6) {
+							ctx.fillStyle = '#f4fbff';
+							ctx.fillText(letter, -size / 2 + 1.5, 1.5);
+						}
+						ctx.fillStyle = '#3d7795';
+						ctx.fillText(letter, -size / 2, 0);
+					}, p.tilt);
+					offset += size;
+				}
+			}
+		}
 		ctx.globalAlpha = 1;
 		ctx.restore();
 	}
@@ -2716,6 +2761,226 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				ctx.globalAlpha = 1;
 			}
 		});
+	}
+	/** « z z z » au-dessus d'un dormeur : il y a quelqu'un, et il vaut mieux approcher doucement. */
+	function snore(x: number, y: number, still: number) {
+		ctx.font = '700 15px system-ui';
+		ctx.textAlign = 'center';
+		ctx.lineWidth = 3;
+		ctx.strokeStyle = '#202030';
+		ctx.fillStyle = '#ffffff';
+		for (let k = 0; k < 3; k += 1) {
+			const f = still ? (game.t * 0.5 + k / 3) % 1 : (k + 1) / 4;
+			ctx.globalAlpha = Math.sin(Math.PI * f);
+			const zx = x + 6 + f * 18,
+				zy = y - f * 26;
+			ctx.strokeText('z', zx, zy);
+			ctx.fillText('z', zx, zy);
+		}
+		ctx.globalAlpha = 1;
+	}
+	/** Un signe au-dessus d'un animal : « ? », « ♥ » ou « !! ». */
+	function mark(text: string, x: number, y: number, alpha = 1) {
+		ctx.font = '700 18px system-ui';
+		ctx.textAlign = 'center';
+		ctx.lineWidth = 3;
+		ctx.strokeStyle = '#202030';
+		ctx.fillStyle = text === '♥' ? '#ff8a9a' : '#ffffff';
+		ctx.globalAlpha = alpha;
+		ctx.strokeText(text, x, y);
+		ctx.fillText(text, x, y);
+		ctx.globalAlpha = 1;
+	}
+	/** Secrets vus en ralentissant : la chauve-souris de la Grotte claire, l'aigle du sommet. */
+	function secrets(still: number) {
+		const c = crossings[CAVE.crossing],
+			roost = c.x + SECRETS.roost,
+			hang = pathY(c, CAVE.path, roost) - 77;
+		const { mood: batMood, at: batAt } = game.sleepers.bat,
+			bat = game.t - batAt,
+			roosting = batMood === 'asleep' || batMood === 'curious';
+		if (roosting && Math.abs(game.x - roost) < 1200 && game.index === CAVE.crossing)
+			// Endormie, la tête en bas, les ailes repliées : on la voit en passant.
+			placed(roost, hang, () => {
+				line(
+					[
+						[0, 0],
+						[0, 5]
+					],
+					2,
+					'#3d3245'
+				);
+				poly(
+					[
+						[-6, 5],
+						[6, 5],
+						[4, 22],
+						[0, 26],
+						[-4, 22]
+					],
+					'#3d3245'
+				);
+				poly(
+					[
+						[-4, 26],
+						[-6, 31],
+						[-1, 27],
+						[1, 27],
+						[6, 31],
+						[4, 26]
+					],
+					'#3d3245'
+				);
+				// Elle respire, doucement.
+				if (still) disc(0, 14, 1.5 + Math.sin(game.t * 2) * 0.4, '#5d4f66');
+			});
+		if (roosting && Math.abs(game.x - roost) < 1200 && game.index === CAVE.crossing) {
+			if (batMood === 'asleep') snore(roost + 8, hang + 30, still);
+			else mark('?', roost + 16, hang + 28);
+		}
+		// Trop vite : elle file au ras de la voûte, loin de nous.
+		if (batMood === 'fled' && bat < 1.6 && inCave(game)) {
+			const f = bat / 1.6;
+			placed(roost + f * 700, hang + 20 - Math.sin(f * Math.PI) * 6, () => {
+				ctx.scale(1.7, 1.7);
+				const flap = still ? Math.sin(game.t * 30) : 0.5;
+				poly(
+					[
+						[-16, -2 - flap * 7],
+						[0, 2],
+						[16, -2 - flap * 7],
+						[7, 6],
+						[-7, 6]
+					],
+					'#3d3245'
+				);
+			});
+			mark('!!', roost + 10, hang + 26, 1 - smooth((bat - 0.6) / 0.6));
+		}
+		if (batMood === 'friend' && bat < 4.5 && inCave(game)) {
+			const f = bat / 4.5,
+				// Elle se décroche, tourne deux fois autour de nous, puis file vers la sortie.
+				drop = smooth(f / 0.15),
+				turn = smooth((f - 0.1) / 0.55) * Math.PI * 4,
+				out = smooth((f - 0.6) / 0.4),
+				around = smooth((f - 0.05) / 0.2),
+				ceiling = pathY(c, CAVE.path, game.x) - 70,
+				x = roost + (game.x + Math.cos(turn) * 70 - roost) * around * (1 - out) + (game.x + 900 - roost) * out,
+				y = hang + 14 * drop + (ceiling + 26 + Math.sin(turn) * 16 - hang - 14) * around * (1 - out) - out * 10,
+				flap = still ? Math.sin(game.t * 22) : 0.5;
+			if (bat < 1.4) mark('♥', x, y - 30, 1 - smooth((bat - 0.8) / 0.6));
+			placed(x, y, () => {
+				ctx.scale(1.7, 1.7);
+				poly(
+					[
+						[-16, -2 - flap * 7],
+						[0, 2],
+						[16, -2 - flap * 7],
+						[7, 6],
+						[-7, 6]
+					],
+					'#3d3245'
+				);
+				disc(0, 4, 4, '#3d3245');
+				disc(-1.5, 3.5, 0.9, '#ffe27a');
+				disc(1.5, 3.5, 0.9, '#ffe27a');
+			});
+		}
+		const { mood: eagleMood, at: eagleAt } = game.sleepers.eagle,
+			perched = eagleMood === 'asleep' || eagleMood === 'curious',
+			eagle = game.t - eagleAt,
+			perchX = ALP.x + ALP.summit + 70,
+			perchY = alpGround(ALP.summit + 70) - 72;
+		if (perched && game.alp && Math.abs(game.x - perchX) < 1400)
+			// Perché sur le drapeau, de profil : on le voit en arrivant au sommet.
+			placed(perchX, perchY, () => {
+				poly(
+					[
+						[-6, 0],
+						[-12, -14],
+						[-4, -26],
+						[8, -24],
+						[8, -6]
+					],
+					'#5d4030'
+				);
+				disc(6, -27, 5, '#f3f7fa');
+				poly(
+					[
+						[10, -28],
+						[16, -26],
+						[10, -24]
+					],
+					'#f2b45a'
+				);
+				poly(
+					[
+						[-12, -14],
+						[-18, -2],
+						[-6, -4]
+					],
+					'#4a3326'
+				);
+			});
+		if (perched && game.alp && Math.abs(game.x - perchX) < 1400) {
+			if (eagleMood === 'asleep') snore(perchX + 4, perchY - 34, still);
+			else mark('?', perchX + 10, perchY - 36);
+		}
+		// Trop vite : il s'envole droit vers le ciel et disparaît.
+		if (eagleMood === 'fled' && eagle < 2 && game.alp) {
+			const f = eagle / 2,
+				flap = still ? Math.sin(game.t * 9) : 0.3;
+			placed(perchX + f * 260, perchY - f * f * 420, () =>
+				poly(
+					[
+						[-34, -4 - flap * 10],
+						[-10, -2],
+						[0, 2],
+						[10, -2],
+						[34, -4 - flap * 10],
+						[12, 5],
+						[-12, 5]
+					],
+					'#5d4030'
+				)
+			);
+			mark('!!', perchX + 8, perchY - 36, 1 - smooth((eagle - 0.6) / 0.6));
+		}
+		if (eagleMood === 'friend' && eagle < 6 && game.alp) {
+			const f = eagle / 6,
+				// Il s'envole du drapeau, plane au-dessus de nous en nous suivant, puis plonge dans le vide.
+				rise = smooth(f / 0.3),
+				dive = smooth((f - 0.72) / 0.28),
+				fx = game.x + 150 + Math.sin(f * Math.PI * 2.2) * 90 + dive * 420,
+				fy = riderY(game, game.x) - 130 + dive * 460,
+				x = perchX + (fx - perchX) * rise,
+				y = perchY + (fy - perchY) * rise,
+				flap = still ? Math.sin(game.t * (dive ? 4 : 7)) * (1 - rise * 0.6) : 0.3;
+			if (eagle < 1.6) mark('♥', x, y - 34, 1 - smooth((eagle - 1) / 0.6));
+			placed(x, y, () => {
+				poly(
+					[
+						[-34, -4 - flap * 10],
+						[-10, -2],
+						[0, 2],
+						[10, -2],
+						[34, -4 - flap * 10],
+						[12, 5],
+						[-12, 5]
+					],
+					'#5d4030'
+				);
+				disc(12, 0, 5, '#f3f7fa');
+				poly(
+					[
+						[16, -1],
+						[22, 1],
+						[16, 2]
+					],
+					'#f2b45a'
+				);
+			}, dive * 0.6);
+		}
 	}
 	/** Véhicule porté sur le dos, à skis. */
 	function onBack(kind: VehicleId) {

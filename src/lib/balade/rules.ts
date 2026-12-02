@@ -20,7 +20,8 @@ export type GameEvent =
 	| { type: 'kite' | 'jet' | 'open' | 'surge' | 'charge' | 'crackle' | 'struck' }
 	| { type: 'headwind' | 'tailwind' | 'rain' | 'storm' | 'clear' }
 	| { type: 'gallop' | 'unison' | 'charging' | 'leap' | 'short' | 'splash' }
-	| { type: 'cave' | 'bong' | 'dash' | 'ring' }
+	| { type: 'cave' | 'bong' | 'dash' | 'ring' | 'carved' }
+	| { type: 'stir' | 'befriend' | 'flee'; who: Sleeper }
 	| { type: 'sign' | 'fork' | 'trail' | 'cloud' | 'summit' | 'skis' | 'kicker' | 'grotto' | 'cavern' | 'home' }
 	| { type: 'grove' | 'leave' | 'mount' | 'swim' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
@@ -85,6 +86,11 @@ export type Game = {
 	stopKind: Mishap | '';
 	/** Cercles de la traversée : 0 à venir, 1 traversé, -1 manqué. */
 	rings: number[];
+	/** Secrets : instant où ils se sont produits (-9 tant qu'on ne les a pas vus), et temps passé à attendre. */
+	/** Les deux dormeurs : humeur, et instant où elle a changé. */
+	sleepers: Record<Sleeper, { mood: Mood; at: number }>;
+	carved: boolean;
+	lingered: number;
 	/** Note de l'atterrissage en deltaplane, ou -1. */
 	landing: number;
 	/** Accidents du voyage, dans l'ordre : ils laissent une trace jusqu'à l'arrivée. */
@@ -506,6 +512,42 @@ export const CAVE = {
 	drop: 0.42,
 	exit: 1560
 };
+/**
+ * Secrets, sans rien à collectionner : ils arrivent à qui ralentit au bon endroit. `crawl` : allure sous
+ * laquelle on attend ; `wait` : durée. Le mot gravé se lit sous `read`, dans la grotte de glace.
+ */
+export const SECRETS = {
+	crawl: 82,
+	wait: 1.4,
+	/** Au-delà, on fait peur : il s'enfuit. */
+	scare: 125,
+	read: 200,
+	/** Abscisse locale (Grotte claire) où dort la chauve-souris. */
+	roost: 900,
+	/** Abscisse locale du mot gravé, et son texte. */
+	carve: 7560,
+	text: 'Là où tout commence, quelque chose dort.'
+};
+/** Attendre en roulant au pas : `true` une fois la durée atteinte. */
+function linger(g: Game, dt: number, here: boolean) {
+	g.lingered = here && g.v < SECRETS.crawl ? g.lingered + dt : 0;
+	return g.lingered >= SECRETS.wait;
+}
+export type Sleeper = 'bat' | 'eagle';
+/** Endormi, puis curieux si l'on approche doucement ; ami si l'on reste au pas, enfui si l'on passe vite. */
+export type Mood = 'asleep' | 'curious' | 'friend' | 'fled';
+function meet(g: Game, dt: number, who: Sleeper, near: boolean, calm: boolean) {
+	const s = g.sleepers[who],
+		set = (mood: Mood, type: 'stir' | 'befriend' | 'flee') => {
+			s.mood = mood;
+			s.at = g.t;
+			g.events.push({ type, who });
+		};
+	if (!near || s.mood === 'friend' || s.mood === 'fled') return;
+	if (g.v > SECRETS.scare) set('fled', 'flee');
+	else if (s.mood === 'asleep') set('curious', 'stir');
+	else if (linger(g, dt, calm)) set('friend', 'befriend');
+}
 export const inCave = (g: Game) => g.index === CAVE.crossing && g.path === CAVE.path;
 export const noise = (g: Game) => (inCave(g) ? Math.max(0, Math.min(1, (g.v - CAVE.quiet) / 120)) : 0);
 function stepCave(g: Game, dt: number, last: number, pushing: boolean) {
@@ -514,6 +556,8 @@ function stepCave(g: Game, dt: number, last: number, pushing: boolean) {
 		loud = noise(g);
 	if (last - c.x < 330 && local >= 330) g.events.push({ type: 'cave' });
 	if (local < 330) return;
+	// La chauve-souris endormie : doucement, elle vient ; trop vite, elle s'enfuit.
+	meet(g, dt, 'bat', Math.abs(local - SECRETS.roost) < 240, g.echo < 0.1 && !pushing);
 	g.echo = Math.max(0, Math.min(1, g.echo + (pushing && loud > 0.1 ? CAVE.grow * loud : -CAVE.calm) * dt));
 	for (let i = 0; i < CAVE.spots.length; i += 1) {
 		const rock = g.rocks[i],
@@ -566,6 +610,9 @@ export function createGame(): Game {
 		stoppedFor: 1,
 		stopKind: '',
 		landing: -1,
+		sleepers: { bat: { mood: 'asleep', at: -9 }, eagle: { mood: 'asleep', at: -9 } },
+		carved: false,
+		lingered: 0,
 		rings: RINGS.map(() => 0),
 		hits: [],
 		rocks: CAVE.spots.map(() => ({ crack: 0, fell: -9 })),
@@ -1035,6 +1082,13 @@ function stepAlp(g: Game, last: number, dt: number) {
 	}
 	if (at(ALP.steps[3][1])) g.events.push({ type: 'cloud' });
 	if (at(ALP.summit)) g.events.push({ type: 'summit' });
+	// L'aigle perché sur le drapeau, même chose.
+	meet(g, dt, 'eagle', u > ALP.summit - 120 && u < ALP.cable - 20, true);
+	// Doucement dans la grotte de glace : le mot gravé devient lisible.
+	if (!g.carved && g.cavern && Math.abs(u - SECRETS.carve) < 160 && g.v < SECRETS.read) {
+		g.carved = true;
+		g.events.push({ type: 'carved' });
+	}
 	if (at(ALP.cable)) g.events.push({ type: 'zip' });
 	if (at(ALP.skis)) {
 		g.carried = g.previous = g.vehicle;

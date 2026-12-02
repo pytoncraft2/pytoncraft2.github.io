@@ -282,6 +282,22 @@
 			case 'dash':
 			case 'ring':
 				break;
+			// Les secrets n'ont rien à dire à l'écran : seul le lecteur d'écran décrit ce qui se passe.
+			case 'stir':
+				notice = event.who === 'bat' ? 'La chauve-souris ouvre un œil.' : 'L’aigle ouvre un œil.';
+				break;
+			case 'befriend':
+				notice =
+					event.who === 'bat'
+						? 'La chauve-souris se décroche de la voûte, tourne autour de vous et s’en va.'
+						: 'L’aigle s’envole du drapeau, plane au-dessus de vous, puis plonge dans le vide.';
+				break;
+			case 'flee':
+				notice = event.who === 'bat' ? 'Effrayée, la chauve-souris s’enfuit.' : 'Effrayé, l’aigle s’enfuit.';
+				break;
+			case 'carved':
+				notice = 'Des mots sont gravés dans la glace : « Là où tout commence, quelque chose dort. »';
+				break;
 			case 'stylish':
 				say(event.hazard === 'tronc' ? 'Par-dessus le tronc !' : 'Le verre ne lui fait rien !');
 				break;
@@ -313,7 +329,7 @@
 
 	type SimpleEvent = Exclude<
 		GameEvent['type'],
-		'place' | 'sign' | 'cave' | 'bong' | 'dash' | 'ring' | 'glide' | 'fork' | 'grotto' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
+		'place' | 'sign' | 'cave' | 'bong' | 'dash' | 'ring' | 'carved' | 'stir' | 'befriend' | 'flee' | 'glide' | 'fork' | 'grotto' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
 	>;
 	const messages: Record<SimpleEvent, string> = {
 		kite: 'Cerf-volant ! Il s’ouvre vent dans le dos, avec →',
