@@ -285,7 +285,7 @@
 				notice = 'Une grotte. Le bruit fait trembler les stalactites : lâcher l’accélération les calme.';
 				break;
 			case 'bong':
-				say('Bong !');
+				notice = 'Bong ! Une stalactite est tombée.';
 				break;
 			case 'dash':
 			case 'ring':
@@ -306,14 +306,15 @@
 			case 'carved':
 				notice = 'Des mots sont gravés dans la glace : « Là où tout commence, quelque chose dort. »';
 				break;
+			// L'obstacle et la chute se voient : seul le lecteur d'écran a besoin de mots.
 			case 'stylish':
-				say(event.hazard === 'tronc' ? 'Par-dessus le tronc !' : 'Le verre ne lui fait rien !');
+				notice = event.hazard === 'tronc' ? 'Par-dessus le tronc !' : 'Le verre ne lui fait rien !';
 				break;
 			case 'careful':
-				say(event.hazard === 'tronc' ? 'Tronc franchi doucement' : 'Verre évité doucement');
+				notice = event.hazard === 'tronc' ? 'Tronc franchi doucement.' : 'Verre évité doucement.';
 				break;
 			case 'mishap':
-				say(event.hazard === 'verre' ? 'Crevaison ! Un coup de pompe…' : 'Aïe, le tronc ! On se relève…');
+				notice = event.hazard === 'verre' ? 'Crevaison ! Un coup de pompe…' : 'Aïe, le tronc ! On se relève…';
 				break;
 			case 'end':
 				finish(game.ending);
@@ -331,8 +332,33 @@
 				say(messages.flight);
 				break;
 			default:
-				say(messages[event.type]);
+				if (described(event.type)) notice = messages[event.type];
+				else say(messages[event.type]);
 		}
+	}
+
+	/**
+	 * Ce que l'image montre déjà n'a pas besoin de texte à l'écran : on l'annonce au lecteur d'écran seulement.
+	 * L'orage et le vent qui tourne restent affichés pour qui porte le cerf-volant : ils lui disent quoi faire.
+	 */
+	const scenery = new Set<SimpleEvent>([
+		'open',
+		'clear',
+		'skim',
+		'surf',
+		'dive',
+		'cloud',
+		'summit',
+		'kicker',
+		'cavern',
+		'home',
+		'leave',
+		'leap',
+		'splash',
+		'swim'
+	]);
+	function described(type: SimpleEvent) {
+		return scenery.has(type) || ((type === 'storm' || type === 'tailwind') && !game.hasKite);
 	}
 
 	type SimpleEvent = Exclude<
