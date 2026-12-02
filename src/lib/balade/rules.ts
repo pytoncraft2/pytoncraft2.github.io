@@ -83,6 +83,8 @@ export type Game = {
 	stopped: number;
 	stoppedFor: number;
 	stopKind: Mishap | '';
+	/** Note de l'atterrissage en deltaplane, ou -1. */
+	landing: number;
 	/** Accidents du voyage, dans l'ordre : ils laissent une trace jusqu'à l'arrivée. */
 	hits: Mishap[];
 	/** Stalactites : fissure de 0 à 1, et instant de la chute. */
@@ -550,6 +552,7 @@ export function createGame(): Game {
 		stopped: 0,
 		stoppedFor: 1,
 		stopKind: '',
+		landing: -1,
 		hits: [],
 		rocks: CAVE.spots.map(() => ({ crack: 0, fell: -9 })),
 		echo: 0,
@@ -736,18 +739,31 @@ export const FLIGHT = {
 	slow: 45
 };
 /**
- * Deltaplane : il plane tout seul jusqu'à l'autre rive. ↑ cabre, en échangeant de la vitesse contre de la
- * hauteur ; → pique et accélère ; ← ralentit. La brume et l'autre rive soulèvent, comme pour le jetpack.
+ * Cible peinte au pied du phare : on y pose le deltaplane. Au centre (`bull`), dans l'anneau (`ring`) ou à
+ * côté. Arriver en piqué (plus vite que `soft` vers le bas) fait glisser au-delà. Bien au-delà (`past`), il
+ * se pose de lui-même pour ne jamais survoler la rive sans fin.
  */
-export const GLIDE = { cruise: 215, fast: 350, slow: 130, stall: 125, sink: 16, dive: 85, climb: 130 };
+export const TARGET = { x: FAR + 470, bull: 30, ring: 90, past: 700, soft: 65, skid: 0.9 };
+/** Note d'un atterrissage : 2 au centre, 1 dans l'anneau, 0 à côté. */
+export const aim = (x: number) => {
+	const off = Math.abs(x - TARGET.x);
+	return off <= TARGET.bull ? 2 : off <= TARGET.ring ? 1 : 0;
+};
+/**
+ * Deltaplane : l'avancée et la hauteur se règlent à part, pour pouvoir viser. ← freine jusqu'à presque
+ * planer sur place, → accélère ; ↑ fait monter, sinon il descend doucement. Freiner fait donc descendre
+ * plus raide : on se place au-dessus de la cible, et on freine.
+ */
+export const GLIDE = { cruise: 200, fast: 330, slow: 22, sink: 30, brake: 95, climb: 45, pace: 420, turn: 220 };
 function stepGlide(g: Game, dt: number, braking: boolean, pushing: boolean, lifting: boolean) {
-	const past = g.x > FAR + 150;
+	const past = g.x > TARGET.x + TARGET.past;
 	g.lifting = lifting && !past;
-	const power = Math.max(0, Math.min(1, (g.v - GLIDE.stall) / 120)),
-		target = past ? 90 : g.lifting ? GLIDE.stall : braking ? GLIDE.slow : pushing ? GLIDE.fast : GLIDE.cruise;
-	g.v += Math.max(-75 * dt, Math.min(70 * dt, target - g.v));
-	const fall = past ? 70 : g.lifting ? GLIDE.sink - GLIDE.climb * power : pushing ? GLIDE.dive : GLIDE.sink;
-	g.vy += Math.max(-190 * dt, Math.min(110 * dt, fall - g.vy));
+	// Au-dessus du vide, freiner ralentit seulement : on ne s'arrête qu'au-dessus de l'autre rive.
+	const slow = g.x > FAR - 100 ? GLIDE.slow : 130,
+		ahead = past ? 90 : braking ? slow : pushing ? GLIDE.fast : GLIDE.cruise;
+	g.v += Math.max(-GLIDE.pace * dt, Math.min(GLIDE.pace * dt, ahead - g.v));
+	const fall = past ? 70 : g.lifting ? -GLIDE.climb : braking ? GLIDE.brake : GLIDE.sink;
+	g.vy += Math.max(-GLIDE.turn * dt, Math.min(GLIDE.turn * dt, fall - g.vy));
 }
 /** Vol libre : ↑ monte, → avance plus vite, ← ralentit. Rien n'est automatique, sauf les filets. */
 function stepFlight(g: Game, dt: number, braking: boolean, pushing: boolean, lifting: boolean) {
@@ -788,6 +804,13 @@ function stepFlight(g: Game, dt: number, braking: boolean, pushing: boolean, lif
 	} else if (g.x >= FAR && g.y >= groundY(g.x)) {
 		g.y = groundY(g.x);
 		g.ending = g.vehicle === 'glider' ? 'glide' : 'jet';
+		if (g.vehicle === 'glider') {
+			// Posé trop vite, on glisse sur l'herbe avant de s'arrêter.
+			g.x += Math.max(0, g.vy - TARGET.soft) * TARGET.skid;
+			g.y = groundY(g.x);
+			g.landing = aim(g.x);
+		}
+		g.groundAt = g.t;
 		g.phase = 'shore';
 		g.rest = SHOW;
 		g.v = 0;

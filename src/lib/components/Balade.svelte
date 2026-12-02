@@ -299,7 +299,7 @@
 				break;
 			case 'glide':
 				unlatch();
-				say(touch ? 'Monter pour cabrer, Accélérer pour piquer' : '↑ pour cabrer, → pour piquer');
+				say(touch ? 'Visez la cible : Freiner au-dessus pour descendre' : 'Visez la cible : ← au-dessus pour descendre, ↑ pour monter');
 				break;
 			case 'flight':
 				unlatch();
@@ -369,7 +369,14 @@
 	function finish(ending: Ending) {
 		endTitle = condition(game.hits.length);
 		// Le grand saut de l'ours mérite d'être dit aussi.
-		endNote = ending === 'leap' || ending === 'swim' ? titles[ending] : '';
+		endNote =
+			ending === 'leap' || ending === 'swim'
+				? titles[ending]
+				: game.landing === 2
+					? 'Pile dans la cible !'
+					: game.landing === 1
+						? 'Dans la cible !'
+						: '';
 		void show('end');
 	}
 
