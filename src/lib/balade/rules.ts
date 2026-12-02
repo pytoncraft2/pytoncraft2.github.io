@@ -108,6 +108,8 @@ export type Game = {
 	climb: boolean;
 	forked: boolean;
 	carried: VehicleId | '';
+	/** En l'air, après le tremplin : hauteur et vitesse verticale dans `y` et `vy`. */
+	soaring: boolean;
 	/** Grotte de glace choisie avec ↓. */
 	dive: boolean;
 	/** Dans la grotte de glace, par choix ou faute d'élan pour le tremplin. */
@@ -375,6 +377,9 @@ export const ALP = {
 	glide: 1.45,
 	ice: 1.5,
 	top: 760,
+	/** Saut : part de la vitesse qui envoie vers le haut, et gravité douce. */
+	kick: 0.5,
+	gravity: 300,
 	walk: 46
 };
 const SUMMIT = 625;
@@ -410,15 +415,10 @@ function alpLine(g: Game, u: number) {
 		return from + (alpBase(ALP.dock) - from) * t + 40 * Math.sin(Math.PI * t) * (1 - 0.35 * t);
 	}
 	if (g.cavern) return cavernY(u);
-	if (u > ALP.lip && u < ALP.land) {
-		const t = (u - ALP.lip) / (ALP.land - ALP.lip),
-			from = alpGround(ALP.lip);
-		return from + (alpGround(ALP.land) - from) * t - 62 * Math.sin(Math.PI * t);
-	}
+	if (g.soaring) return g.y;
 	return alpGround(u);
 }
-export const overCrevasse = (g: Game) =>
-	g.alp && !g.cavern && g.x - ALP.x > ALP.lip && g.x - ALP.x < ALP.land;
+export const overCrevasse = (g: Game) => g.alp && g.soaring;
 /** Dans la montée : ni la route, ni le sommet. */
 export const onClimb = (g: Game) => g.alp && g.x - ALP.x < ALP.summit;
 /** À bout d'élan dans un raidillon, on met pied à terre et on pousse. */
@@ -574,6 +574,7 @@ export function createGame(): Game {
 		forked: false,
 		carried: '',
 		dive: false,
+		soaring: false,
 		cavern: false,
 		lake: false,
 		surfTo: 0,
@@ -1004,9 +1005,27 @@ function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lif
 	}
 }
 /** Sentier et montagne : aucun croisement, aucune chute, et toujours une issue. */
-function stepAlp(g: Game, last: number) {
+function stepAlp(g: Game, last: number, dt: number) {
 	const u = g.x - ALP.x,
 		at = (mark: number) => last - ALP.x < mark && u >= mark;
+	// Le tremplin envoie en l'air : un vrai vol, lent à retomber, qui se pose loin sur la piste haute.
+	if (!g.cavern && !g.soaring && at(ALP.lip)) {
+		g.soaring = true;
+		g.y = alpGround(ALP.lip);
+		g.vy = -g.v * ALP.kick;
+	}
+	if (g.soaring) {
+		g.vy += ALP.gravity * dt;
+		g.y += g.vy * dt;
+		if (u > ALP.land && g.y >= alpGround(u)) {
+			g.soaring = false;
+			g.groundAt = g.t;
+		} else if (u > ALP.lip && u < ALP.land && g.y >= cavernY(u)) {
+			// Trop court : on retombe au fond de la crevasse, et l'on continue par la grotte.
+			g.soaring = false;
+			g.cavern = true;
+		}
+	}
 	if (at(ALP.steps[3][1])) g.events.push({ type: 'cloud' });
 	if (at(ALP.summit)) g.events.push({ type: 'summit' });
 	if (at(ALP.cable)) g.events.push({ type: 'zip' });
@@ -1168,7 +1187,7 @@ export function step(
 	g.spin += g.v * dt;
 	advanceStride(g, dt, braking);
 	if (g.alp) {
-		stepAlp(g, last);
+		stepAlp(g, last, dt);
 		return;
 	}
 	if (!g.forked && g.x > TRAIL.near && canClimb(g)) {

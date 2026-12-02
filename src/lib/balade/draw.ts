@@ -1562,7 +1562,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const wet = wetness(game),
 			cable = onCable(game),
 			y = airborne ? game.y : riderY(game, game.x),
-			slope = airborne || cable ? 0 : Math.atan((riderY(game, game.x + 14) - riderY(game, game.x - 14)) / 28);
+			slope = airborne || cable
+				? 0
+				: overCrevasse(game)
+					? // En vol, les skis suivent la trajectoire : nez levé à la montée, baissé à la descente.
+						Math.atan(game.vy / Math.max(1, game.v)) * 0.8
+					: Math.atan((riderY(game, game.x + 14) - riderY(game, game.x - 14)) / 28);
 		lakeBed(left, right, still);
 		fork(left, right);
 		const hopping = overCrevasse(game),
@@ -2173,7 +2178,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			return level - plainY(ALP.x + u);
 		};
 		const u = game.x - ALP.x,
-			now = here(u),
+			// En plein saut, la caméra monte avec le skieur pour le garder à l'écran.
+			now = game.soaring ? Math.min(here(u), game.y + 40 - plainY(game.x)) : here(u),
 			lead = smooth(u / 400) * (1 - smooth((u - ALP.foot) / 300));
 		return now + Math.max(-60, Math.min(60, here(u + 230) - now)) * lead;
 	}
