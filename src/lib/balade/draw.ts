@@ -3227,6 +3227,46 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		line(top, 3, '#2d9cc4');
 	}
 	/** Arbre du début : plein à l'aller, creux et éclairé quand le monocycle revient vers lui. */
+	/**
+	 * Entaille de griffe : fine aux deux bouts, large au milieu, un peu courbe, avec une ombre sur un bord.
+	 * `bow` courbe le tracé vers sa normale.
+	 */
+	function gouge(a: Point, b: Point, width: number, bow: number, wood: string) {
+		const dx = b[0] - a[0],
+			dy = b[1] - a[1],
+			len = Math.hypot(dx, dy),
+			nx = -dy / len,
+			ny = dx / len,
+			left: Point[] = [],
+			right: Point[] = [];
+		for (let i = 0; i <= 10; i += 1) {
+			const t = i / 10,
+				w = (width / 2) * Math.sin(Math.PI * t) ** 0.7,
+				cx = a[0] + dx * t + nx * bow * Math.sin(Math.PI * t),
+				cy = a[1] + dy * t + ny * bow * Math.sin(Math.PI * t);
+			left.push([cx + nx * w, cy + ny * w]);
+			right.unshift([cx - nx * w, cy - ny * w]);
+		}
+		const edge = [...left, ...right];
+		poly(
+			edge.map(([x, y]): Point => [x + 0.9, y + 1.1]),
+			'#3f2e2a'
+		);
+		poly(edge, wood);
+	}
+	/**
+	 * Coup de patte : `claws` griffes presque parallèles parties de `from`, inclinées de `tilt` (radians depuis la
+	 * verticale, positif vers la droite).
+	 */
+	function swipe(tilt: number, claws: number, from: Point, reach: number, width: number, wood: string) {
+		const side = Math.sign(tilt);
+		for (let k = 0; k < claws; k += 1) {
+			const lean = tilt + side * k * 0.03,
+				long = reach * (1 - Math.abs(k - (claws - 1) / 2) * 0.12),
+				start: Point = [from[0] + k * 6.5 * side * Math.cos(tilt), from[1] - k * 6.5 * Math.sin(Math.abs(tilt)) * 0.4];
+			gouge(start, [start[0] + Math.sin(lean) * long, start[1] + Math.cos(lean) * long], width, side * 0.9, wood);
+		}
+	}
 	function hollowTree(x: number, open: number) {
 		placed(x, groundY(x), () => {
 			poly(
@@ -3238,6 +3278,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				],
 				'#6b5250'
 			);
+			// Griffes d'ours, plus haut que la tête du cycliste : un coup de patte franc, quatre doigts en
+			// éventail, par-dessus un plus ancien, plus court et plus pâle, qui le croise.
+			swipe(-0.75, 3, [9, -66], 20, 2, '#c9ab8c');
+			swipe(0.25, 4, [-10, -69], 27, 2.6, '#ecd3b2');
 			disc(-30, -104, 34, col.tree);
 			disc(32, -106, 36, col.tree);
 			disc(0, -136, 46, col.tree);
@@ -3255,7 +3299,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				ctx.fill();
 				ctx.globalAlpha = 1;
 			}
-			// Le seul indice, à l'aller : un oiseau qui regarde vers la gauche.
+			// À l'aller, avec les griffes : un oiseau qui regarde vers la gauche.
 			if (game.grove) return;
 			placed(-46, -78, () => {
 				line(
