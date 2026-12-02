@@ -370,7 +370,11 @@ export const ALP = {
 	end: 9400,
 	/** Pente subie à skis, vitesse qui décide du tremplin, allure à pied. */
 	relief: 2.2,
-	launch: 310,
+	launch: 500,
+	/** Skis : vitesse multipliée sur la neige, puis sur la glace de la grotte, et plafond sur la glace. */
+	glide: 1.45,
+	ice: 1.5,
+	top: 760,
 	walk: 46
 };
 const SUMMIT = 625;
@@ -1015,6 +1019,8 @@ function stepAlp(g: Game, last: number) {
 	if (at(ALP.fork - 900)) g.events.push({ type: 'grotto' });
 	if (at(ALP.fork)) {
 		g.cavern = g.dive || g.v < ALP.launch;
+		// Sur la glace, l'élan repart de plus belle.
+		if (g.cavern) g.v *= 1.2;
 		g.dive = false;
 		const place = bonusPlaces[g.cavern ? 1 : 0];
 		g.places.push(place);
@@ -1114,6 +1120,13 @@ export function step(
 	} else if (pulled) gain = ascent ? 130 : 220;
 	if (g.vehicle === 'bear' && g.lake) target *= 0.75;
 	if (ascent) target = Math.max(ALP.walk, target);
+	// À skis, la neige glisse : on garde l'élan, et la glace de la grotte va plus vite encore.
+	const skiing = g.vehicle === 'ski' && g.alp,
+		icy = skiing && g.cavern;
+	if (skiing) {
+		target *= icy ? ALP.ice : ALP.glide;
+		gain *= icy ? 3 : 1.6;
+	}
 	// Devant le panneau, le monocycle s'arrête vraiment. Une fois lu, freiner ne fait plus que ralentir :
 	// on ne peut pas y rester bloqué.
 	const atSign =
@@ -1127,13 +1140,14 @@ export function step(
 		const air = 1 + Math.max(0, -wind) * 0.2 - Math.max(0, wind) * (1 - v.wind) * 0.5;
 		target = g.x <= g.floor ? 0 : g.grove ? -GLADE : -pace * air;
 	}
-	target = Math.min(target, 640);
+	target = Math.min(target, icy ? ALP.top : 640);
 	// Roue libre : sans freiner, l'élan ne se perd que lentement.
 	let loss = backward
 		? k.brake * v.brake
 		: braking
 			? k.brake * v.brake * grip * (1 - 0.4 * slope) * (1 + 1.5 * wet)
 			: k.coast + 200 * wet;
+	if (skiing && !braking) loss = icy ? 8 : 20;
 	// En rythme, l'ours garde la vitesse acquise : la fin du vent ou une bosse ne la lui reprend pas.
 	if (!braking && galloping(g) && g.t - g.triedAt < BEAT.rest) loss *= 1 - 0.95 * g.drive;
 	// L'élan se perd vite dans un raidillon : c'est le replat qui permet de le reprendre.
