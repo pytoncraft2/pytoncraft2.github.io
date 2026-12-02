@@ -225,6 +225,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	let panned = 0;
 	/** Intérieur des galeries, par lieu : de 0 (caché) à 1 (révélé). Absent vaut 0. */
 	let opened = new Map<string, number>();
+	/** Grotte claire : instant où chaque section s'est écroulée derrière nous, ou rien. */
+	let fallen = new Map<number, number>();
 
 	let col: Palette = day;
 	const line = (points: readonly Point[], width: number, color: string | CanvasGradient) => {
@@ -1071,6 +1073,72 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					disc(c.x + l + (k - 2) * 4, ceiling + 12 + f * 52, 1.6, '#cdbfc4');
 				}
 			ctx.globalAlpha = 1;
+		});
+		// Une stalactite tombée fait céder le plafond derrière nous : un pan de roche se détache, laisse un
+		// trou dans la voûte et s'écrase en morceaux.
+		CAVE.spots.forEach((l, i) => {
+			const local = game.x - c.x;
+			if (game.rocks[i].fell <= 0 || local < l + 30) return;
+			if (!fallen.has(i)) fallen.set(i, running && !reduced ? game.t : -9);
+			const since = game.t - (fallen.get(i) ?? -9),
+				drop = Math.min(1, (since / 0.6) ** 2),
+				haze = 1 - smooth(since / 1.4),
+				half = 56,
+				thick = 34;
+			const ceiling = (d: number) => floor(l + d) - 79;
+			// Bord dentelé du pan, le même à chaque image.
+			const jag = (d: number) => thick - 6 + ((((d + 64) * 37 + i * 11) % 13) - 6);
+			const edge: Point[] = [];
+			for (let d = -half; d <= half; d += 8) edge.push([c.x + l + d, ceiling(d) - jag(d)]);
+			// Le trou laissé dans la roche : on voit le fond de la grotte au-dessus de l'ancienne voûte.
+			poly(
+				[...edge, ...edge.map(([x]): Point => [x, ceiling(x - c.x - l) + 1]).reverse()],
+				mix(day.cave, night.cave, 0.25)
+			);
+			line(edge, 2.5, '#3a2f33');
+			// Trois morceaux qui tombent, puis restent couchés au sol.
+			[-36, 0, 36].forEach((d, k) => {
+				const fall = drop * (79 - 14),
+					tilt = drop * [-0.35, 0.12, 0.4][k];
+				placed(c.x + l + d, ceiling(d) - thick / 2 + fall + drop * thick * 0.3, () => {
+					poly(
+						[
+							[-17, -thick / 2 + 3],
+							[-6, -thick / 2 - 2],
+							[15, -thick / 2 + 4],
+							[18, thick / 2 - 6],
+							[3, thick / 2],
+							[-16, thick / 2 - 4]
+						],
+						col.ground
+					);
+					line(
+						[
+							[-17, -thick / 2 + 3],
+							[-6, -thick / 2 - 2],
+							[15, -thick / 2 + 4],
+							[18, thick / 2 - 6],
+							[3, thick / 2],
+							[-16, thick / 2 - 4],
+							[-17, -thick / 2 + 3]
+						],
+						2,
+						'#3a2f33'
+					);
+				}, tilt);
+			});
+			if (haze > 0) {
+				for (let k = 0; k < 9; k += 1) {
+					ctx.globalAlpha = haze * 0.7 * Math.min(1, since * 4);
+					disc(
+						c.x + l + (k - 4) * 16 + since * 25,
+						floor(l) - 12 - (k % 3) * 14 - since * 18,
+						9 + since * 16,
+						'#e3d8dc'
+					);
+				}
+				ctx.globalAlpha = 1;
+			}
 		});
 	}
 	/** Le bruit, vu : des ronds partent des roues et montent vers la voûte, plus larges quand on force. */
@@ -2892,6 +2960,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			gusts = [];
 			gustAt = panned = 0;
 			opened = new Map();
+			fallen = new Map();
 			drive = 0;
 			ambient = -9;
 		},
