@@ -6,7 +6,6 @@
 import {
 	ALP,
 	CHARGE,
-	CAMP,
 	CLIFF,
 	EDGE,
 	FAR,
@@ -20,7 +19,6 @@ import {
 	WORD,
 	TRAIL,
 	alpBase,
-	bonus,
 	alpGround,
 	altitude,
 	plainY,
@@ -31,7 +29,6 @@ import {
 	depthAt,
 	galloping,
 	groundY,
-	groveSpot,
 	inLake,
 	cavernY,
 	onCable,
@@ -40,14 +37,12 @@ import {
 	owns,
 	pathY,
 	riderY,
-	shapeOf,
 	shapes,
 	sheltered,
 	smooth,
 	surfing,
 	weatherAt,
 	wetness,
-	type AnimalState,
 	type Crossing,
 	type Game,
 	type PathIndex,
@@ -59,7 +54,6 @@ type Point = readonly [number, number];
 /** État affiché : `reduced` fige les mouvements d'ambiance, sans effet sur les règles. */
 export type Frame = {
 	game: Game;
-	meets: ReadonlySet<string>;
 	braking: boolean;
 	pushing: boolean;
 	running: boolean;
@@ -118,8 +112,6 @@ const blend = (t: number): Palette => ({
 	tree: mix(day.tree, night.tree, t)
 });
 const sparks = ['#f2b45a', '#ff8a9a', '#8fe3ff', '#9be3b4', '#fcf7f8'];
-const roadAnimals = crossings.flatMap((c) => c.paths.map((p) => p.meet));
-const animalNames = [...roadAnimals, ...bonus.map((b) => b.meet)];
 
 /** Rafale : un trait effilé qui file le long d'une courbe, parfois terminé par une boucle. */
 type Gust = {
@@ -147,6 +139,7 @@ const wheelbase: Record<VehicleId, number> = {
 	scoot: 42,
 	jet: 0,
 	ski: 0,
+	glider: 0,
 	bear: 110
 };
 
@@ -181,7 +174,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	if (!context) return null;
 	const ctx = context;
 	let game: Game = createGame();
-	let meets: ReadonlySet<string> = new Set();
 	let braking = false,
 		pushing = false,
 		running = false,
@@ -461,6 +453,75 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				line([[0, hip], body(4, hip - 19)], 3.5, col.rider);
 				if (!cheering) line([body(-9, hip - 10), body(4, hip - 17), body(16, hip - 11)], 3.5, col.rider);
 				head(...body(6, hip - 27));
+			}
+		} else if (kind === 'glider') {
+			// Aile vue de profil, au-dessus du cycliste allongé dans son harnais.
+			const high = withRider ? -62 : -34;
+			poly(
+				[
+					[46, high + 6],
+					[8, high - 12],
+					[-46, high - 4],
+					[-22, high + 7]
+				],
+				'#d0643c'
+			);
+			poly(
+				[
+					[46, high + 6],
+					[8, high - 12],
+					[2, high + 4]
+				],
+				'#f2b45a'
+			);
+			line(
+				[
+					[46, high + 6],
+					[-46, high - 4]
+				],
+				2.5,
+				col.bike
+			);
+			const bar = high + 40;
+			line(
+				[
+					[4, high],
+					[12, bar],
+					[-4, bar],
+					[4, high]
+				],
+				2,
+				col.bike
+			);
+			if (!withRider) {
+				line(
+					[
+						[-30, high],
+						[-38, 0]
+					],
+					2,
+					col.bike
+				);
+			} else if (cheering) {
+				leg(0, -27, -6, -1, 14, 14);
+				leg(0, -27, 6, -1, 14, 14);
+				shoulder = [2, -44];
+				line([[0, -27], shoulder], 3.5, col.rider);
+				head(4, -54);
+			} else {
+				const dip = braking ? -3 : pushing ? 4 : 0;
+				line(
+					[
+						[2, bar - 16],
+						[-18, bar - 12 - dip],
+						[-44, bar - 13 - dip]
+					],
+					4,
+					col.rider
+				);
+				shoulder = [0, bar - 15];
+				line([shoulder, [6, bar - 6], [8, bar]], 3.5, col.rider);
+				head(9, bar - 18);
 			}
 		} else if (kind === 'ski') {
 			line(
@@ -778,10 +839,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			);
 		});
 	}
-	/** Dans la clairière : endormi on dirait une colline ; réveillé, il attend, couché. */
+	/** Dans la clairière : endormi, on dirait une colline ; il ouvre l'œil quand on approche. */
 	function restingBear(t: number) {
-		const awake = game.friends >= GROVE.wake,
-			near = Math.abs(game.x - GROVE.bear) < 260;
+		const awake = Math.abs(game.x - GROVE.bear) < 260;
 		const breath = 1 + Math.sin(t * 1.4) * 0.025,
 			fur = '#7a5640',
 			dark = '#5d4030';
@@ -804,7 +864,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.ellipse(106, up + 4, 5, 4, 0, 0, 7);
 		ctx.fillStyle = '#202030';
 		ctx.fill();
-		if (awake || (near && game.snored)) {
+		if (awake) {
 			disc(78, up - 6, 5, '#fcf7f8');
 			disc(80, up - 6, 2.8, '#202030');
 		} else
@@ -832,111 +892,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.fillText('z', 112, up - 34 - Math.sin(t) * 4);
 			ctx.fillText('Z', 128, up - 56 - Math.sin(t) * 6);
 		}
-	}
-	function animal(name: string, state: AnimalState, t: number, marked = true) {
-		const tones: Record<string, string> = {
-			Héron: '#9fb3c4',
-			Hérisson: '#7a6350',
-			Salamandre: '#e0a13a',
-			Chouette: '#b79a78',
-			Blaireau: '#8d8d92',
-			Taupe: '#6d5b66',
-			Renard: '#d0743c',
-			Loutre: '#6b4b3a',
-			Cerf: '#9a6b42',
-			Chat: '#e0b88a',
-			Harfang: '#dfe6ee',
-			Hermine: '#efe6da'
-		};
-		if (state === 'fled') ctx.translate(Math.min(1, t) * 190, -Math.min(1, t) * 25);
-		if (name === 'Lucioles') {
-			for (let i = 0; i < 9; i += 1)
-				disc(-40 + i * 10, -22 - ((i * 13) % 34), 2.6, state === 'fled' ? '#6b6250' : '#ffe27a');
-		} else if (name === 'Chauve-souris') {
-			const y = state === 'asleep' || (state === 'met' && marked) ? -48 : -40;
-			poly(
-				y === -48
-					? [
-							[-5, -66],
-							[5, -66],
-							[3, -44],
-							[-3, -44]
-						]
-					: [
-							[-20, y - 8],
-							[0, y],
-							[20, y - 8],
-							[9, y + 8],
-							[-9, y + 8]
-						],
-				'#9b7fb8'
-			);
-			disc(0, y + 6, 5, '#9b7fb8');
-		} else {
-			const tone = tones[name],
-				up = state === 'alert' || state === 'fled';
-			ctx.beginPath();
-			ctx.ellipse(0, -9, 20, 10, 0, 0, 7);
-			ctx.fillStyle = tone;
-			ctx.fill();
-			const hx = up ? 19 : 17,
-				hy = up ? -23 : -9;
-			disc(hx, hy, 8, tone);
-			poly(
-				[
-					[hx - 6, hy - 4],
-					[hx - 4, hy - (up ? 17 : 10)],
-					[hx, hy - 6]
-				],
-				tone
-			);
-			poly(
-				[
-					[hx + 1, hy - 6],
-					[hx + 4, hy - (up ? 17 : 10)],
-					[hx + 7, hy - 3]
-				],
-				tone
-			);
-			line(
-				[
-					[-18, -8],
-					[-28, name === 'Cerf' ? -12 : -4]
-				],
-				5,
-				tone
-			);
-			if (name === 'Cerf') {
-				line(
-					[
-						[hx - 2, hy - 7],
-						[hx - 8, hy - 24],
-						[hx - 14, hy - 27]
-					],
-					2,
-					tone
-				);
-				line(
-					[
-						[hx + 3, hy - 7],
-						[hx + 8, hy - 24],
-						[hx + 14, hy - 27]
-					],
-					2,
-					tone
-				);
-			}
-			disc(hx + 3, hy - 1, 1.3, '#202030');
-		}
-		if (!marked) return;
-		ctx.font = '700 18px system-ui';
-		ctx.textAlign = 'center';
-		ctx.lineWidth = 3;
-		ctx.strokeStyle = '#202030';
-		ctx.fillStyle = '#ffffff';
-		const mark = { asleep: 'z z z', alert: '!', met: '♥', fled: '' }[state];
-		ctx.strokeText(mark, 4, -46);
-		ctx.fillText(mark, 4, -46);
 	}
 	function placed(x: number, y: number, draw: () => void, angle = 0) {
 		ctx.save();
@@ -1138,11 +1093,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		col = blend(dusk);
 		const scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560),
 			ahead = w / scale;
-		// Au camp, la caméra recule pour montrer le feu et ses invités.
-		const camped = game.phase !== 'camp' ? 0 : reduced ? 1 : smooth((CAMP - game.rest) / 2.2);
 		const cam =
 				game.x -
-				ahead * (0.2 + camped * 0.35 - rush * 0.08 - drive * 0.03 + (1 - facing) * 0.15 * (reduced ? 0 : 1)),
+				ahead * (0.2 - rush * 0.08 - drive * 0.03 + (1 - facing) * 0.15 * (reduced ? 0 : 1)),
 			framing = Math.min(h * 0.5 - 265 * scale, h - 92 - 460 * scale),
 			// En l'air, la caméra monte juste assez pour garder la tête à l'écran.
 			tall = game.vehicle === 'bear' ? 150 : 85,
@@ -1297,46 +1250,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.globalAlpha = 1;
 		if (game.alp) alpine(left, right, bottom, still, above);
 		if (right > CLIFF - 400) {
-			if (game.phase === 'camp')
-				placed(CLIFF - 215, groundY(CLIFF - 215) - 2, () => {
-					poly(
-						[
-							[-46, 0],
-							[0, -58],
-							[46, 0]
-						],
-						'#d0643c'
-					);
-					poly(
-						[
-							[-12, 0],
-							[0, -32],
-							[12, 0]
-						],
-						'#39304a'
-					);
-					ctx.globalAlpha = 0.25;
-					disc(-90, -10, 34, '#f2b45a');
-					ctx.globalAlpha = 1;
-					const f = still ? Math.sin(game.rest * 8) * 3 : 0;
-					poly(
-						[
-							[-100, 0],
-							[-90, -24 - f],
-							[-80, 0]
-						],
-						'#f2b45a'
-					);
-					poly(
-						[
-							[-95, 0],
-							[-90, -12 + f],
-							[-85, 0]
-						],
-						'#d0475a'
-					);
-				});
-			if (game.phase === 'camp') campers(still);
 			// L'autre rive : un phare allumé, visible depuis la falaise quand l'écran le permet.
 			placed(FAR + 420, groundY(FAR + 420), () => {
 				poly(
@@ -1364,16 +1277,14 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			disc(gx, gy, 4, '#ffe27a');
 		}
 		const lower: Crossing | undefined = crossings[game.index];
-		crossings.forEach((c, i) =>
+		crossings.forEach((c) =>
 			([0, 1, 2] as const).forEach((k) => {
 				const p = c.paths[k],
-					s = shapeOf(c, k),
+					s = shapes[k],
 					y = (l: number) => pathY(c, k, c.x + l) - 2;
 				if (c.x + s.to < left || c.x > right) return;
-				const here = i === game.index && game.path === k,
-					// Du dehors, seuls l'obstacle et le véhicule se voient : ils sont dans l'amorce.
-					shown = k ? (opened.get(p.place) ?? 0) : 1,
-					open = shown > 0.5;
+				// Du dehors, seuls l'obstacle et le véhicule se voient : ils sont dans l'amorce.
+				const open = !k || (opened.get(p.place) ?? 0) > 0.5;
 				if (p.hazard)
 					placed(c.x + s.hazard, y(s.hazard), () => {
 						if (p.hazard === 'tronc') {
@@ -1424,17 +1335,17 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 							);
 						}
 					});
-				const met = game.meets.includes(p.meet);
-				const state = met ? 'met' : here && game.x > c.x + s.object ? game.animal : 'asleep';
-				if (shown && c.x + s.zone + 130 > left)
-					placed(c.x + s.zone + 130, y(s.zone + 130), () => {
-						// L'animal d'une galerie apparaît avec elle.
-						ctx.globalAlpha = shown;
-						animal(p.meet, state, Math.max(0, (game.x - c.x - s.zone - 100) / 170));
-					});
 			})
 		);
 		const airborne = airborneOrShore();
+		// Le deltaplane attend au bord, pour qui n'a pas d'autre moyen de traverser.
+		if (!game.hasJet && game.vehicle !== 'glider' && !airborne && right > EDGE - 60 && left < EDGE + 60)
+			placed(EDGE + 44, groundY(EDGE + 44) - 2, () => {
+				ctx.globalAlpha = 0.35;
+				disc(0, -26, 46, '#ffe7a8');
+				ctx.globalAlpha = 1;
+				drawVehicle('glider', 0, false, 0, 0);
+			});
 		if (right > LEAP.rock - 120 && left < LEAP.rock + 120) rock(still);
 		const wet = wetness(game),
 			cable = onCable(game),
@@ -1607,7 +1518,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			flip
 				? tilt + flip * Math.PI * 2
 				: game.phase === 'flight'
-					? Math.max(-0.2, Math.min(0.35, (game.v - 150) / 700 + game.vy / 1400))
+					? game.vehicle === 'glider'
+						? Math.max(-0.32, Math.min(0.3, game.vy / 420))
+						: Math.max(-0.2, Math.min(0.35, (game.v - 150) / 700 + game.vy / 1400))
 					: game.phase === 'leap'
 						? -0.3 + ((game.x - EDGE) / (LANDING - EDGE)) * 0.6 + game.vy * 0.18
 						: tilt
@@ -2277,15 +2190,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				ctx.globalAlpha = 1;
 				drawVehicle('ski', 0, false, 0, 0);
 			});
-		const at = ALP.x + ALP.zone + 130,
-			gone = Math.max(0, (game.x - ALP.x - ALP.zone - 100) / 170),
-			state = game.x - ALP.x > ALP.fork ? game.animal : 'asleep';
-		if (game.cavern) {
-			// En s'enfuyant, l'hermine suit le sol de la grotte, qui remonte.
-			const run = state === 'fled' ? Math.min(1, gone) : 0;
-			placed(at, cavernY(ALP.zone + 130 + run * 190) - 2 + run * 25, () => animal('Hermine', state, gone));
-		}
-		if (!game.cavern) placed(at, groundY(at) - 2, () => animal('Harfang', state, gone));
 	}
 	/** Écharpes de nuages traversées en montant, et plus bas dans la descente. */
 	function wisps(left: number, right: number, still: number) {
@@ -2479,7 +2383,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		drawVehicle(kind, 0, false, 0, 0);
 		ctx.restore();
 	}
-	const airborneOrShore = () => game.phase !== 'ride' && game.phase !== 'camp';
+	const airborneOrShore = () => game.phase !== 'ride';
 	/** Cycliste suspendu au câble, 90 au-dessus de ses pieds, véhicule rangé sur le dos. */
 	function hanging(kind: VehicleId, t: number) {
 		const sway = Math.sin(t * 2.6) * 4 - game.v * 0.03;
@@ -2691,17 +2595,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			});
 		});
 	}
-	/** Au camp, les animaux rencontrés pendant ce voyage rejoignent le feu l'un après l'autre. */
-	function campers(still: number) {
-		[...new Set(game.meets)].forEach((name, i) => {
-			const f = still ? smooth((CAMP - game.rest - 0.8 - i * 0.8) / 1.3) : 1;
-			if (f <= 0) return;
-			const x = CLIFF - 365 - i * 56 - (1 - f) * 150;
-			ctx.globalAlpha = Math.min(1, f * 2);
-			placed(x, groundY(x) - 2, () => animal(name, 'met', 0, false));
-			ctx.globalAlpha = 1;
-		});
-	}
 	/** Clairière : le bois, le feu, les animaux rencontrés et les places de ceux qui manquent. */
 	function groveBack(left: number, right: number, still: number) {
 		const t = still ? game.t : 0;
@@ -2723,7 +2616,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.globalAlpha = 1;
 		}
 		hollowTree(GROVE.to + 24, 1);
-		const fire = (groveSpot(5) + groveSpot(6)) / 2;
+		const { fire } = GROVE;
 		placed(fire, groundY(fire) - 2, () => {
 			ctx.globalAlpha = 0.16;
 			disc(0, -20, 190, '#f2b45a');
@@ -2762,26 +2655,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				5,
 				'#6b5250'
 			);
-		});
-		animalNames.forEach((name, i) => {
-			const x = groveSpot(i);
-			// Ceux du chemin bonus s'ajoutent au cercle, sans place vide qui les annonce.
-			if (i >= roadAnimals.length && !meets.has(name)) return;
-			if (x < left - 60 || x > right + 60) return;
-			placed(x, groundY(x) - 2, () => {
-				if (meets.has(name)) {
-					const loud = Math.abs(game.v) > defaults.calmMono && Math.abs(game.x - x) < 190;
-					animal(name, loud ? 'alert' : 'asleep', 0);
-				} else {
-					ctx.beginPath();
-					ctx.ellipse(0, -3, 22, 5, 0, 0, 7);
-					ctx.setLineDash([4, 5]);
-					ctx.lineWidth = 1.5;
-					ctx.strokeStyle = '#aacccc';
-					ctx.stroke();
-					ctx.setLineDash([]);
-				}
-			});
 		});
 		// L'ours, ou le monocycle laissé à sa place quand on est parti sur son dos.
 		placed(GROVE.bear, groundY(GROVE.bear) - 2, () =>
@@ -2884,7 +2757,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 
 	return {
 		draw(frame: Frame) {
-			({ game, meets, braking, pushing, running, reduced } = frame);
+			({ game, braking, pushing, running, reduced } = frame);
 			paint();
 		},
 		/** Nouveau voyage : rien ne doit rester du précédent. */

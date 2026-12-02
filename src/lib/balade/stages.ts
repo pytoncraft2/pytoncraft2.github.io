@@ -1,8 +1,8 @@
 /**
- * « À mon rythme » : le même voyage par étapes fixes, sans défilement ni réflexe. Les chemins, les
- * objets et le carnet sont ceux du jeu ; seule la vitesse n'entre plus en compte.
+ * « À mon rythme » : le même voyage par étapes fixes, sans défilement ni réflexe. Les chemins
+ * et les objets sont ceux du jeu ; seule la vitesse n'entre plus en compte.
  */
-import { bonus, CLIFF, EDGE, GROVE, SIGN, crossings, shapeOf, vehicles } from './rules.js';
+import { CLIFF, EDGE, SIGN, bonusPlaces, crossings, shapes, vehicles } from './rules.js';
 import type { Ending, Extra, PathIndex, VehicleId } from './rules.js';
 
 export type Walk = {
@@ -14,7 +14,6 @@ export type Walk = {
 	hasKite: boolean;
 	hasJet: boolean;
 	places: string[];
-	meets: string[];
 	/** Le panneau de la grande plaine a été suivi. */
 	climbed: boolean;
 	/** Ce qui vient de se passer, en une ou deux phrases. */
@@ -32,27 +31,24 @@ export function startWalk(): Walk {
 		hasKite: false,
 		hasJet: false,
 		places: [],
-		meets: [],
 		climbed: false,
 		story: 'Il fait beau, la route est libre. Un premier croisement approche.'
 	};
 }
 
-/** Ce qu'on voit d'un chemin avant de le prendre. Le lieu reste une surprise s'il est inconnu. */
-export function describePath(walk: Walk, path: PathIndex, known: ReadonlySet<string>) {
+/** Ce qu'on voit d'un chemin avant de le prendre. Le lieu reste une surprise. */
+export function describePath(walk: Walk, path: PathIndex) {
 	const data = crossings[walk.index].paths[path];
-	if (walk.vehicle === 'bear')
-		return `En surface, à dos d’ours${known.has(data.place) ? `, vers ${data.place}` : ''}.`;
+	if (walk.vehicle === 'bear') return 'En surface, à dos d’ours.';
 	const extra = data.extra && !(data.extra === 'jet' ? walk.hasJet : walk.hasKite) ? data.extra : undefined;
 	const objects = vehicles[data.vehicle].name + (extra ? ` et ${extraNames[extra]}` : '');
-	const place = known.has(data.place) ? `, vers ${data.place}` : '';
 	const hazard =
 		data.hazard === 'tronc'
 			? ' Un tronc barre l’entrée.'
 			: data.hazard === 'verre'
 				? ' Du verre jonche l’entrée.'
 				: '';
-	return `${pathNames[path]} : ${objects}${place}.${hazard}`;
+	return `${pathNames[path]} : ${objects}.${hazard}`;
 }
 
 function hazardStory(walk: Walk, path: PathIndex) {
@@ -74,8 +70,7 @@ export function takePath(walk: Walk, path: PathIndex): Walk {
 			: `${data.place}, en ${vehicles[data.vehicle].name.toLowerCase()}. `,
 		data.extra === 'kite' && !walk.hasKite ? 'Un cerf-volant se plie dans le dos. ' : '',
 		data.extra === 'jet' ? 'Un jetpack servira plus loin. ' : '',
-		data.place === 'Port' ? 'Un ponton longe les voiliers. ' : '',
-		'Quelque chose dort un peu plus loin.'
+		data.place === 'Port' ? 'Un ponton longe les voiliers. ' : ''
 	].join('');
 	return {
 		...walk,
@@ -116,32 +111,25 @@ export const canFollowSign = (walk: Walk) =>
 
 /** Détour complet, par le tremplin ou par la grotte. On revient juste après le panneau. */
 export function followSign(walk: Walk, cavern: boolean): Walk {
-	const { place, meet } = bonus[cavern ? 1 : 0];
 	const way = cavern
 		? 'La descente à skis, tout en douceur, glisse dans une grotte de glace'
 		: 'La descente à skis, en schuss, finit par un tremplin au-dessus d’une crevasse';
 	return {
 		...walk,
 		climbed: true,
-		places: [...walk.places, place],
-		meets: [...walk.meets, meet],
-		story: `Le sentier grimpe, raide : la prairie, la forêt, la roche, puis la neige. Au sommet, une grande tyrolienne file d’une montagne à l’autre. ${way}. Rencontre : ${meet}. La neige s’arrête, et l’on retrouve la plaine.`
+		places: [...walk.places, bonusPlaces[cavern ? 1 : 0]],
+		story: `Le sentier grimpe, raide : la prairie, la forêt, la roche, puis la neige. Au sommet, une grande tyrolienne file d’une montagne à l’autre. ${way}. La neige s’arrête, et l’on retrouve la plaine.`
 	};
 }
 
-/** Ralentir permet la rencontre ; sinon l'animal s'en va et l'on continue. */
-export function passAnimal(walk: Walk, slow: boolean): Walk {
-	if (walk.path === null) return walk;
-	const { meet } = crossings[walk.index].paths[walk.path];
+/** Poursuit la route jusqu'au croisement suivant. */
+export function rideOn(walk: Walk): Walk {
 	const index = walk.index + 1;
-	const met = slow ? `Rencontre : ${meet}. ` : `${meet} : parti, trop vite. `;
 	return {
 		...walk,
 		index,
 		path: null,
-		meets: slow ? [...walk.meets, meet] : walk.meets,
 		story:
-			met +
 			roadStory(index, walk.vehicle, walk.hasKite) +
 			(index === 2 && walk.vehicle !== 'bear' ? ' Un panneau montre aussi un sentier, vers la montagne.' : '')
 	};
@@ -149,34 +137,28 @@ export function passAnimal(walk: Walk, slow: boolean): Walk {
 
 export const atCliff = (walk: Walk) => walk.index >= crossings.length;
 
-/** Fin du voyage : l'envol en jetpack, sinon le camp. */
+/** Fin du voyage : l'envol en jetpack, sinon en deltaplane. */
 export function walkEnding(walk: Walk): Ending {
-	return walk.hasJet ? 'jet' : '';
+	return walk.hasJet ? 'jet' : 'glide';
 }
 
 /** Endroit du paysage à montrer derrière l'étape. */
 export function walkX(walk: Walk) {
 	if (atCliff(walk)) return Math.min(EDGE, CLIFF - 160);
 	const crossing = crossings[walk.index];
-	return walk.path === null ? crossing.x - 260 : crossing.x + shapeOf(crossing, walk.path).zone - 60;
+	return walk.path === null ? crossing.x - 260 : crossing.x + shapes[walk.path].object + 320;
 }
 
 /** Le secret du monocycle : revenir sur ses pas jusqu'à l'arbre du début. */
 export const canTurnBack = (walk: Walk) => walk.index === 0 && walk.vehicle === 'mono' && walk.path !== null;
 
-export function turnBack(walk: Walk, meets: ReadonlySet<string>): Walk {
-	const company = meets.size
-		? `Autour d’un feu : ${[...meets].join(', ')}.`
-		: 'Un feu y brûle, entouré de places vides : personne n’est encore venu.';
+export function turnBack(walk: Walk): Walk {
 	return {
 		...walk,
-		story: `De retour au début, l’arbre est creux de ce côté. Il mène à une clairière secrète. ${company}`
+		story:
+			'De retour au début, l’arbre est creux de ce côté. Il mène à une clairière secrète. Un feu y brûle, et quelque chose d’énorme dort au fond.'
 	};
 }
-
-/** L'ours se réveille quand assez d'animaux sont réunis dans la clairière. */
-export const canRide = (walk: Walk, meets: ReadonlySet<string>) =>
-	canTurnBack(walk) && meets.size >= GROVE.wake;
 
 export function rideBear(walk: Walk): Walk {
 	return {

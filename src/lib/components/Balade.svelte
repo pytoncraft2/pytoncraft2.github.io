@@ -2,22 +2,11 @@
 	import { tick, untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { createRenderer, type Renderer } from '#lib/balade/draw.js';
+	import { loadTapMode, saveTapMode } from '#lib/balade/tap-mode.js';
 	import {
-		allPaths,
-		emptyNotebook,
-		loadNotebook,
-		loadTapMode,
-		saveNotebook,
-		saveTapMode,
-		total,
-		type Notebook
-	} from '#lib/balade/notebook.js';
-	import {
-		ALP,
 		CLIFF,
 		SIGN,
 		beat,
-		bonus,
 		canClimb,
 		canDive,
 		choose,
@@ -29,7 +18,6 @@
 		nextPath,
 		owns,
 		reversible,
-		shapeOf,
 		step,
 		vehicles,
 		type Ending,
@@ -41,14 +29,13 @@
 		atCliff,
 		bearAtCliff,
 		canFollowSign,
-		canRide,
 		canTurnBack,
 		describePath,
 		followSign,
 		openPaths,
-		passAnimal,
 		pathNames,
 		rideBear,
+		rideOn,
 		startWalk,
 		takePath,
 		turnBack,
@@ -58,13 +45,11 @@
 
 	let { homeHref }: { homeHref: string } = $props();
 
-	type Screen = 'start' | 'pause' | 'end' | 'book' | 'walk' | 'erase';
+	type Screen = 'start' | 'pause' | 'end' | 'walk';
 	type Control = 'brake' | 'push' | 'lift';
 
 	/** Écran affiché par-dessus le paysage ; null pendant le jeu. */
 	let screen = $state<Screen | null>(null);
-	/** Écran à retrouver en fermant le carnet. */
-	let previousScreen = $state<Screen>('start');
 	/** Commandes effacées : on joue au clavier et la souris ne bouge pas. */
 	let idle = $state(false);
 	let touch = $state(false);
@@ -81,20 +66,15 @@
 	let climbing = $state(false);
 	let pressed = $state<Record<Control, boolean>>({ brake: false, push: false, lift: false });
 	let walk = $state.raw(startWalk());
-	// Remplacé à chaque ajout, jamais modifié sur place.
-	let notebook = $state.raw<Notebook>(emptyNotebook());
-	const animalCount = $derived(notebook.meets.size);
-	const placeCount = $derived([...notebook.places].filter((place) => !bonus.some((b) => b.place === place)).length);
+	/** Clairière trouvée pendant ce voyage « À mon rythme ». */
+	let groveSeen = $state(false);
 	let endTitle = $state('');
-	/** Ceux qui partagent le feu du camp, dit en toutes lettres. */
-	let campfire = $state('');
 	/** Dernier voyage fait « À mon rythme » : « Recommencer » y revient. */
 	let walked = $state(false);
 
 	// État du jeu hors réactivité : il change à chaque image.
 	let game: Game = createGame();
 	let renderer: Renderer | null = null;
-	let fresh = 0;
 	let last = 0;
 	let frame = 0;
 	let toastTimer = 0;
@@ -102,7 +82,6 @@
 	let lastBrake = -1000;
 	let felt = -9;
 	let nearCrossing = -1;
-	let nearAnimal = -1;
 	const held: Record<Control, boolean> = { brake: false, push: false, lift: false };
 	const latched: Record<Control, boolean> = { brake: false, push: false, lift: false };
 
@@ -159,7 +138,6 @@
 	function paint() {
 		renderer?.draw({
 			game,
-			meets: notebook.meets,
 			braking: active('brake') && game.v > 0 && !reversing,
 			pushing: active('push'),
 			running: running(),
@@ -237,17 +215,9 @@
 			(game.hasJet && game.vehicle !== 'jet' ? ' + jetpack' : '');
 	}
 
-	/** Décrit à temps ce que l'image annonce : objets d'un croisement, animal endormi. */
+	/** Décrit à temps ce que l'image annonce : les objets d'un croisement. */
 	function announceAhead() {
-		if (game.alp) {
-			const local = game.x - ALP.x;
-			if (local > ALP.fork + 500 && local < ALP.zone && nearAnimal !== -2) {
-				nearAnimal = -2;
-				notice = 'Un animal dort devant : freiner pour le rencontrer.';
-			}
-			return;
-		}
-		if (game.index >= crossings.length) return;
+		if (game.alp || game.index >= crossings.length) return;
 		const crossing = crossings[game.index];
 		const local = game.x - crossing.x;
 		if (local > -700 && nearCrossing !== game.index) {
@@ -255,11 +225,6 @@
 			notice = `Croisement. ${([0, 2, 1] as const)
 				.map((path) => `${pathNames[path]} : ${vehicles[crossing.paths[path].vehicle].name}`)
 				.join('. ')}.`;
-		}
-		const shape = shapeOf(crossing, game.path);
-		if (local > Math.max(shape.object, shape.zone - 420) && local < shape.zone && nearAnimal !== game.index) {
-			nearAnimal = game.index;
-			notice = 'Un animal dort devant : freiner pour le rencontrer.';
 		}
 	}
 
@@ -269,37 +234,20 @@
 		toastTimer = window.setTimeout(() => (toast = ''), 2600);
 	}
 
-	function remember(kind: 'places' | 'meets', name: string) {
-		if (notebook[kind].has(name)) return false;
-		const next = { ...notebook, [kind]: new Set([...notebook[kind], name]) };
-		saveNotebook(next);
-		notebook = next;
-		return true;
-	}
-
-	function rememberGrove() {
-		if (notebook.grove) return;
-		const next = { ...notebook, grove: true };
-		saveNotebook(next);
-		notebook = next;
-	}
-
 	function mountBear() {
 		walk = rideBear(walk);
 		showWalk();
 	}
 
 	function visitGrove() {
-		rememberGrove();
-		walk = turnBack(walk, notebook.meets);
+		groveSeen = true;
+		walk = turnBack(walk);
 		showWalk();
 	}
 
-	/** Un lieu ou une rencontre est acquis aussitôt : quitter en chemin ne fait rien perdre. */
 	function handle(event: GameEvent) {
 		switch (event.type) {
 			case 'place':
-				if (remember('places', event.place)) fresh += 1;
 				// Le tremplin et la grotte s'annoncent déjà d'eux-mêmes.
 				if (game.alp) break;
 				say(
@@ -310,12 +258,6 @@
 							: `${event.place} · ${vehicles[event.vehicle].name}`
 				);
 				break;
-			case 'met': {
-				const isNew = remember('meets', event.meet);
-				game.friends = notebook.meets.size;
-				say(isNew ? `${event.meet} : nouvelle rencontre` : `${event.meet} : content de vous revoir`);
-				break;
-			}
 			case 'fork':
 				say(touch ? 'Un panneau : toucher « Monter » pour le sentier' : 'Un panneau : ↑ pour le sentier');
 				break;
@@ -326,21 +268,8 @@
 				say(`« ${SIGN.text} »`);
 				break;
 			case 'grove':
-				rememberGrove();
 				say('Une clairière secrète…');
-				notice = animalCount
-					? `Clairière secrète. Autour d’un feu : ${[...notebook.meets].join(', ')}.`
-					: 'Clairière secrète. Un feu entouré de places vides : aucun animal rencontré pour l’instant.';
-				break;
-			case 'fled':
-				say(
-					reversible(game)
-						? `${event.meet} : parti… Deux fois ← pour faire demi-tour`
-						: `${event.meet} : parti, trop vite…`
-				);
-				break;
-			case 'back':
-				say(`${event.meet} : de retour. Plus doucement, cette fois`);
+				notice = 'Clairière secrète. Un feu y brûle, et quelque chose d’énorme dort au fond.';
 				break;
 			case 'stylish':
 				say(event.hazard === 'tronc' ? 'Par-dessus le tronc !' : 'Le verre ne lui fait rien !');
@@ -358,6 +287,10 @@
 				say(messages.charging);
 				navigator.vibrate?.(touch && !reduced ? [30, 40, 30] : 0);
 				break;
+			case 'glide':
+				unlatch();
+				say(touch ? 'Monter pour cabrer, Accélérer pour piquer' : '↑ pour cabrer, → pour piquer');
+				break;
 			case 'flight':
 				unlatch();
 				say(messages.flight);
@@ -369,7 +302,7 @@
 
 	type SimpleEvent = Exclude<
 		GameEvent['type'],
-		'place' | 'met' | 'fled' | 'back' | 'sign' | 'fork' | 'grotto' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
+		'place' | 'sign' | 'glide' | 'fork' | 'grotto' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
 	>;
 	const messages: Record<SimpleEvent, string> = {
 		kite: 'Cerf-volant ! Il s’ouvre vent dans le dos, avec →',
@@ -405,23 +338,19 @@
 		short: 'Trop court…',
 		splash: 'L’ours nage dans la brume',
 		mount: 'L’ours s’est réveillé. En route, sur son dos !',
-		snore: 'Un œil énorme s’ouvre, puis se referme…',
 		swim: 'L’ours nage',
-		camp: 'L’autre rive attendra…',
 		shore: 'Félicitations ! Vous voilà sur l’autre rive'
 	};
 
 	const titles: Record<Exclude<Ending, ''>, string> = {
 		jet: 'L’autre rive !',
 		leap: 'Un ours a sauté la falaise !',
-		swim: 'Un ours a traversé la brume !'
+		swim: 'Un ours a traversé la brume !',
+		glide: 'L’autre rive !'
 	};
 
 	function finish(ending: Ending) {
-		const found = fresh ? `${fresh} ${fresh > 1 ? 'lieux découverts' : 'lieu découvert'} !` : 'Belle balade !';
-		const company = [...new Set(game.meets)];
-		campfire = !ending && company.length ? `Autour du feu : ${company.join(', ')}.` : '';
-		endTitle = ending ? titles[ending] : found;
+		endTitle = ending ? titles[ending] : 'Belle balade !';
 		void show('end');
 	}
 
@@ -449,9 +378,8 @@
 
 	function begin() {
 		walked = false;
-		game = createGame(notebook.meets.size);
-		fresh = 0;
-		nearCrossing = nearAnimal = -1;
+		game = createGame();
+		nearCrossing = -1;
 		toast = notice = '';
 		unlatch();
 		renderer?.reset();
@@ -463,38 +391,23 @@
 		if (running()) void show('pause');
 	}
 
-	function openBook() {
-		if (screen && screen !== 'book' && screen !== 'erase') previousScreen = screen;
-		void show('book');
-	}
-
-	function erase() {
-		const blank = emptyNotebook();
-		saveNotebook(blank);
-		notebook = blank;
-		game = createGame();
-		walk = startWalk();
-		previousScreen = 'start';
-		openStart();
-	}
-
 	function openStart() {
-		game = createGame(notebook.meets.size);
+		game = createGame();
 		renderer?.reset();
 		void show('start');
 	}
 
 	// --- À mon rythme
 	function showWalk() {
-		game = createGame(notebook.meets.size);
-		const { index, path, vehicle, hasKite, hasJet, places, meets } = walk;
-		Object.assign(game, { index, path: path ?? 0, vehicle, hasKite, hasJet, places, taken: places, meets, x: walkX(walk), v: 0 });
+		game = createGame();
+		const { index, path, vehicle, hasKite, hasJet, places } = walk;
+		Object.assign(game, { index, path: path ?? 0, vehicle, hasKite, hasJet, places, taken: places, x: walkX(walk), v: 0 });
 		void show('walk');
 	}
 
 	function beginWalk() {
 		walked = true;
-		fresh = 0;
+		groveSeen = false;
 		walk = startWalk();
 		renderer?.reset();
 		showWalk();
@@ -502,52 +415,38 @@
 
 	function pickPath(path: PathIndex) {
 		walk = takePath(walk, path);
-		if (remember('places', walk.places[walk.places.length - 1])) fresh += 1;
 		showWalk();
 	}
 
 	function climbMountain(cavern: boolean) {
 		walk = followSign(walk, cavern);
-		if (remember('places', walk.places[walk.places.length - 1])) fresh += 1;
-		remember('meets', walk.meets[walk.meets.length - 1]);
 		showWalk();
 	}
 
-	function meetAnimal(slow: boolean) {
-		walk = passAnimal(walk, slow);
-		if (slow) remember('meets', walk.meets[walk.meets.length - 1]);
+	function goOn() {
+		walk = rideOn(walk);
 		showWalk();
 	}
 
 	function crossVoid(chosen?: Ending) {
 		const ending = chosen ?? walkEnding(walk);
 		game.ending = ending;
-		if (ending) {
-			game.phase = 'shore';
-			game.x = CLIFF + 2660;
-			game.y = groundY(game.x);
-			game.rest = 4;
-		} else {
-			game.phase = 'camp';
-		}
+		game.phase = 'shore';
+		game.x = CLIFF + 2660;
+		game.y = groundY(game.x);
+		game.rest = 4;
 		finish(ending);
 	}
 
 	function onDialogCancel(event: Event) {
 		event.preventDefault();
 		if (screen === 'pause') play();
-		else if (screen === 'erase') openBook();
-		else if (screen === 'book') closeBook();
 	}
 
 	/** Le navigateur peut fermer un dialogue malgré tout (retour système, Échap répété). */
 	function onDialogClose() {
 		if (screen === 'pause') play();
 		else if (screen) void show(screen);
-	}
-
-	function closeBook() {
-		void show(previousScreen);
 	}
 
 	function onKeydown(event: KeyboardEvent) {
@@ -623,7 +522,6 @@
 
 	const setup: Attachment<HTMLCanvasElement> = (canvas) => {
 		renderer = createRenderer(canvas);
-		notebook = loadNotebook();
 		tapMode = loadTapMode();
 		const root = document.documentElement;
 		const syncMotion = () => {
@@ -639,7 +537,7 @@
 		};
 		document.addEventListener('visibilitychange', onVisibility);
 		syncMotion();
-		// Sans suivi : sinon la mise en place se relancerait à chaque changement du carnet.
+		// Sans suivi : sinon la mise en place se relancerait à chaque changement d'état.
 		untrack(openStart);
 		return () => {
 			motion.disconnect();
@@ -683,7 +581,7 @@
 		<button class="control" type="button" onclick={pause}>Pause</button>
 	</div>
 
-	<p class="sr">{status}. Animaux rencontrés : {animalCount}.</p>
+	<p class="sr">{status}.</p>
 	<p class="sr" role="status">{notice}</p>
 	<p class={['toast', { empty: !toast }]} role="status">{toast}</p>
 
@@ -731,7 +629,6 @@
 			{:else if screen === 'pause'}
 				<button type="button" onclick={openStart}>Recommencer</button>
 			{/if}
-			<button type="button" onclick={openBook}>Carnet</button>
 			<a href={homeHref}>Quitter</a>
 		</div>
 	{/snippet}
@@ -765,11 +662,6 @@
 			{@render links()}
 		{:else if screen === 'end'}
 			<h2 id="balade-title" class="ds-h2" tabindex="-1" data-focus>{endTitle}</h2>
-			<dl class="score">
-				<div><dt>Lieux</dt><dd>{placeCount}/{total}</dd></div>
-				<div><dt>Animaux</dt><dd>{animalCount}</dd></div>
-			</dl>
-			{#if campfire}<p class={{ sr: !walked }}>{campfire}</p>{/if}
 			<button class="action primary wide" type="button" onclick={walked ? beginWalk : begin}>Recommencer</button>
 			{@render links()}
 		{:else if screen === 'walk'}
@@ -780,7 +672,7 @@
 			<div class="actions column">
 				{#if atCliff(walk)}
 					<button class="action primary" type="button" onclick={() => crossVoid()}>
-						{walk.hasJet ? 'S’envoler en jetpack' : 'Camper face à l’autre rive'}
+						{walk.hasJet ? 'S’envoler en jetpack' : 'Planer en deltaplane'}
 					</button>
 					{#if bearAtCliff(walk)}
 						<button class="action" type="button" onclick={() => crossVoid('leap')}>Sauter la falaise à dos d’ours</button>
@@ -797,66 +689,19 @@
 					{/if}
 					{#each openPaths(walk) as path (path)}
 						<button class="action" type="button" onclick={() => pickPath(path)}>
-							{describePath(walk, path, notebook.places)}
+							{describePath(walk, path)}
 						</button>
 					{/each}
 				{:else}
-					<button class="action primary" type="button" onclick={() => meetAnimal(true)}>Ralentir</button>
-					{#if walk.vehicle !== 'bear'}
-						<button class="action" type="button" onclick={() => meetAnimal(false)}>Passer vite</button>
-					{/if}
+					<button class="action primary" type="button" onclick={goOn}>Continuer</button>
 					{#if canTurnBack(walk)}
 						<button class="action" type="button" onclick={visitGrove}>Faire demi-tour</button>
-						{#if notebook.grove && canRide(walk, notebook.meets)}
+						{#if groveSeen}
 							<button class="action" type="button" onclick={mountBear}>Monter sur l’ours de la clairière</button>
 						{/if}
 					{/if}
 				{/if}
 				<a class="action" href={homeHref}>Quitter</a>
-			</div>
-		{:else if screen === 'book'}
-			<h2 id="balade-title" class="ds-h2" tabindex="-1" data-focus>Carnet de voyage</h2>
-			<p>Lieux {placeCount}/{total}, animaux rencontrés : {animalCount}.{notebook.stored ? '' : ' Ce navigateur ne garde pas le carnet.'}</p>
-			<ul class="stamps">
-				{#each allPaths as path, index (path.place)}
-					{@const known = notebook.places.has(path.place)}
-					{@const met = notebook.meets.has(path.meet)}
-					<li class={{ known }}>
-						<span class="stamp-name">{known ? path.place : 'Lieu inconnu'}</span>
-						<span class="stamp-detail">
-							{#if met}
-								{path.meet}
-							{:else}
-								{pathNames[index % 3]}, croisement {Math.floor(index / 3) + 1}
-							{/if}
-						</span>
-					</li>
-				{/each}
-				{#each bonus as path (path.place)}
-					{#if notebook.places.has(path.place)}
-						<li class="known">
-							<span class="stamp-name">{path.place}</span>
-							<span class="stamp-detail">{notebook.meets.has(path.meet) ? path.meet : 'Bonus'}</span>
-						</li>
-					{/if}
-				{/each}
-				{#if notebook.grove}
-					<li class="known">
-						<span class="stamp-name">La clairière</span>
-						<span class="stamp-detail">Lieu secret</span>
-					</li>
-				{/if}
-			</ul>
-			<div class="actions">
-				<button class="action primary" type="button" onclick={closeBook}>Fermer</button>
-				<button class="action" type="button" onclick={() => show('erase')}>Effacer le carnet</button>
-			</div>
-		{:else if screen === 'erase'}
-			<h2 id="balade-title" class="ds-h3">Effacer le carnet ?</h2>
-			<p>Les lieux et les rencontres seront perdus. Cette action est définitive.</p>
-			<div class="actions">
-				<button class="action primary" type="button" data-focus onclick={openBook}>Garder</button>
-				<button class="action" type="button" onclick={erase}>Effacer</button>
 			</div>
 		{/if}
 	</dialog>
@@ -1062,7 +907,6 @@
 	}
 
 	.keys,
-	.score,
 	.links {
 		display: flex;
 		justify-content: center;
@@ -1101,26 +945,6 @@
 		border-radius: var(--radius-md);
 		color: var(--text-primary);
 		font: 600 var(--text-body-m-size) / 1 var(--font-sans);
-	}
-
-	.score {
-		margin: 0;
-	}
-
-	.score div {
-		display: grid;
-		justify-items: center;
-	}
-
-	.score dt {
-		order: 1;
-		color: var(--text-secondary);
-		font-size: var(--text-body-s-size);
-	}
-
-	.score dd {
-		margin: 0;
-		font: 600 1.5rem / 1.2 var(--font-heading);
 	}
 
 	.wide {
@@ -1203,36 +1027,6 @@
 		border-color: transparent;
 		background: var(--action-primary);
 		color: var(--text-inverse);
-	}
-
-	.stamps {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-		gap: var(--spacing-2);
-		padding: 0;
-		list-style: none;
-	}
-
-	.stamps li {
-		display: flex;
-		flex-direction: column;
-		padding: var(--spacing-2) var(--spacing-3);
-		border: 1px dashed var(--border-strong);
-		border-radius: var(--radius-md);
-	}
-
-	.stamps .known {
-		border-style: solid;
-		background: var(--surface-subtle);
-	}
-
-	.stamp-name {
-		font-weight: 600;
-	}
-
-	.stamp-detail {
-		color: var(--text-secondary);
-		font-size: var(--text-body-s-size);
 	}
 
 	/* Téléphone à l'horizontale : les commandes prennent moins de hauteur. */
