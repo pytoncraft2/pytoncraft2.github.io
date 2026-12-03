@@ -245,6 +245,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		facing = 1,
 		/** Élan de l'ours, lissé pour la caméra. */
 		drive = 0,
+		/** Part du sous-bois dans la visée de la caméra : elle glisse vers lui dès qu'il est choisi. */
+		woodsView = 0,
 		/** Épaule et tête du cycliste, posées par le dessin du corps : les bras du hourra s'y calent. */
 		shoulder: Point = [0, 0],
 		face: Point = [0, 0],
@@ -1747,6 +1749,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const dusk = Math.max(sun, cover),
 			clouded = cover / 0.9;
 		col = blend(dusk);
+		const aimed = game.alp && (game.woods || game.woodsPick) ? 1 : 0;
+		woodsView = running && !reduced ? woodsView + (aimed - woodsView) * 0.04 : aimed;
 		// `let` : à l'arrivée, le paysage se rapproche du cycliste (voir plus bas), pas le ciel.
 		let scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560),
 			ahead = w / scale;
@@ -2782,8 +2786,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const here = (u: number) => {
 			const level = game.cavern
 				? cavernY(u)
-				: game.woods
-					? woodsY(u)
+				: woodsView > 0
+					? alpBase(u) + (woodsY(u) - alpBase(u)) * woodsView
 				: onCable(game)
 					? riderY(game, ALP.x + Math.min(u, ALP.dock))
 					: alpBase(u);

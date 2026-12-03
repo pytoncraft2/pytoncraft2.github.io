@@ -426,11 +426,11 @@ export const cavernY = (u: number) =>
 	alpBase(u) + 130 * part(u, ALP.fork, ALP.fork + 440) * (1 - part(u, ALP.merge - 450, ALP.merge));
 /**
  * Sentier du sous-bois, dans la montée : il quitte le sentier bonus dans le deuxième raidillon (`from`), reste
- * presque à plat (`rise`, en léger creux, jusqu'à `flat`) pendant que le sentier grimpe au-dessus, passe sous l'arbre de la
+ * en pente douce (`rise` jusqu'à `flat`) pendant que le sentier grimpe au-dessus, passe sous l'arbre de la
  * ruche, puis remonte le rejoindre au bout du quatrième replat (`to`). On le prend avec ↓ dans les `near`
  * qui précèdent son départ.
  */
-export const WOODS = { from: 660, flat: 1320, to: 1950, rise: -20, near: 480 };
+export const WOODS = { from: 600, ramp: 280, flat: 1320, to: 1950, rise: 30, near: 480 };
 const woodsAlt = (u: number) => {
 	const start = altitude(WOODS.from);
 	return (
@@ -439,9 +439,14 @@ const woodsAlt = (u: number) => {
 		(altitude(WOODS.to) - start - WOODS.rise) * part(u, WOODS.flat, WOODS.to)
 	);
 };
-/** Hauteur du sentier du sous-bois ; ailleurs, celle du sentier bonus. */
+/**
+ * Hauteur du sentier du sous-bois ; ailleurs, celle du sentier bonus. Au départ, il s'écarte peu à peu (sur
+ * `ramp`) avec la pente du raidillon, comme l'entrée d'une galerie : ni cassure, ni saut de la caméra.
+ */
 export const woodsY = (u: number) =>
-	u > WOODS.from && u < WOODS.to ? alpBase(u) + altitude(u) - woodsAlt(u) : alpBase(u);
+	u > WOODS.from && u < WOODS.to
+		? alpBase(u) + (altitude(u) - woodsAlt(u)) * part(u, WOODS.from, WOODS.from + WOODS.ramp)
+		: alpBase(u);
 /** Hauteur du voyageur sur la montagne : sol, câble, saut par-dessus la crevasse ou grotte. */
 function alpLine(g: Game, u: number) {
 	if (u >= ALP.cable && u <= ALP.dock) {
