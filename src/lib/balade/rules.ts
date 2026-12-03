@@ -120,6 +120,9 @@ export type Game = {
 	dive: boolean;
 	/** Dans la grotte de glace, par choix ou faute d'élan pour le tremplin. */
 	cavern: boolean;
+	/** Balade VTT de la vallée choisie avec ↓ ; puis en train de la suivre. */
+	valley: boolean;
+	low: boolean;
 	lake: boolean;
 	/** Abscisse où le skateboard lancé sur le lac commence à couler ; 0 s'il ne surfe pas. */
 	surfTo: number;
@@ -447,6 +450,41 @@ export const depthAt = (path: PathIndex, local: number) => {
 // Lac entre les croisements 1 et 2 : l'hoverboard le survole, les autres roulent au fond.
 export const LAKE = { from: 2860, to: 3860, depth: 150, ramp: 400, level: 276 };
 export const inLake = (x: number) => x > LAKE.from && x < LAKE.to;
+/**
+ * Vallée de la cascade, sous la grande plaine. La route y passe en surplomb et franchit la chute sur un
+ * pont (`bridge`), au-dessus d'une entaille (`notch`). Un chemin caché, en VTT seulement, quitte la route
+ * à `from`, descend en forêt jusqu'au fond (`floor`, `depth` sous la route), longe la rivière au pied de
+ * la chute (`pool`), puis remonte en deux raidillons, avec un replat entre eux, jusqu'à `to`. On le
+ * prend avec ↓ dans les `near` qui précèdent son départ, juste après le panneau du sentier bonus.
+ */
+export const VALE = {
+	from: 7050,
+	floor: 7800,
+	pool: 8960,
+	climb: 9300,
+	to: 10100,
+	depth: 290,
+	near: 500,
+	bridge: [8330, 9580],
+	notch: [8640, 9270]
+} as const;
+/** Profondeur du chemin sous la route. */
+export const valeDepth = (x: number) =>
+	VALE.depth * part(x, VALE.from + 70, VALE.floor) -
+	160 * part(x, VALE.climb, VALE.climb + 360) -
+	(VALE.depth - 160) * part(x, VALE.climb + 450, VALE.to - 20);
+export const valeY = (x: number) => groundY(x) + valeDepth(x);
+/** Le départ du chemin approche, et le véhicule est un VTT. */
+export const canValley = (g: Game) =>
+	g.phase === 'ride' &&
+	g.vehicle === 'vtt' &&
+	!g.alp &&
+	!g.path &&
+	!g.low &&
+	g.x > VALE.from - VALE.near &&
+	g.x < VALE.from;
+/** Au pied de la chute : on peut s'y arrêter en freinant. */
+export const onBank = (g: Game) => g.low && Math.abs(g.x - VALE.pool) < 220;
 export const bedY = (x: number) =>
 	groundY(x) + LAKE.depth * smooth((x - LAKE.from) / LAKE.ramp) * smooth((LAKE.to - x) / LAKE.ramp);
 /** Tyrolienne : élan pris sur le câble, frein, vitesse de pointe. */
@@ -462,6 +500,7 @@ export const surfing = (g: Game) => g.surfTo > 0 && g.lake && g.x < g.surfTo;
 export function riderY(g: Game, x: number) {
 	const c: Crossing | undefined = crossings[g.index];
 	if (g.alp) return alpLine(g, x - ALP.x);
+	if (g.low) return valeY(x);
 	if (g.path) return pathY(c, g.path, x);
 	const y = bedY(x);
 	if (!inLake(x)) return y;
@@ -630,6 +669,8 @@ export function createGame(): Game {
 		forked: false,
 		carried: '',
 		dive: false,
+		valley: false,
+		low: false,
 		soaring: false,
 		cavern: false,
 		lake: false,
@@ -682,7 +723,7 @@ export const canDive = (g: Game) =>
 const chosen = (g: Game, c: Crossing) => c.paths.some((p) => g.places.includes(p.place));
 export function nextPath(g: Game): PathIndex {
 	const c: Crossing | undefined = crossings[g.index];
-	if (!c || g.path || g.vehicle === 'bear' || chosen(g, c)) return 0;
+	if (!c || g.path || g.low || g.vehicle === 'bear' || chosen(g, c)) return 0;
 	const local = g.x - c.x;
 	return local < -700 ? 0 : local < 0 ? 2 : local < shapes[1].from ? 1 : 0;
 }
@@ -691,6 +732,7 @@ function canPick(g: Game, path: PathIndex) {
 	return (
 		!!c &&
 		!g.path &&
+		!g.low &&
 		g.vehicle !== 'bear' &&
 		!chosen(g, c) &&
 		g.x - c.x > -700 &&
@@ -699,6 +741,10 @@ function canPick(g: Game, path: PathIndex) {
 }
 /** Réserve une galerie (la prochaine par défaut), ou annule la réservation. */
 export function choose(g: Game, path?: PathIndex) {
+	if (canValley(g)) {
+		g.valley = !g.valley;
+		return;
+	}
 	if (canDive(g)) {
 		g.dive = !g.dive;
 		return;
@@ -1167,7 +1213,7 @@ export function step(
 		weather = weatherAt(g.x),
 		wet = wetness(g),
 		cable = onCable(g),
-		open = sheltered(g) || wet > 0.5 ? 0 : 1;
+		open = sheltered(g) || wet > 0.5 ? 0 : 1 - (g.low ? smooth(valeDepth(g.x) / 120) : 0);
 	if (!g.alp) announce(g);
 	const wind = weather.wind * open,
 		// En rythme, on ne garde pas la touche : l'appui réussi vaut accélération jusqu'au suivant.
@@ -1212,7 +1258,7 @@ export function step(
 	// on ne peut pas y rester bloqué.
 	const atSign =
 		g.vehicle === 'mono' && wet > 0.5 && Math.abs(g.x - SIGN.x) < SIGN.near && g.reading < SIGN.pause;
-	if (braking) target = atSign ? 0 : cable ? ZIP.slow : k.slow;
+	if (braking) target = atSign || onBank(g) ? 0 : cable ? ZIP.slow : k.slow;
 	if (braking && ascent) target = Math.min(target, ALP.walk + 10);
 	if (backward) {
 		// Au retour, même allure qu'à l'aller : pente et vent jouent dans l'autre sens. Dans la clairière,
@@ -1256,6 +1302,11 @@ export function step(
 		g.forked = true;
 		g.events.push({ type: 'fork' });
 	}
+	if (g.valley && last < VALE.from && g.x >= VALE.from) {
+		g.low = true;
+		g.valley = false;
+	}
+	if (g.low && g.x >= VALE.to) g.low = false;
 	if (g.climb && last < TRAIL.from && g.x >= TRAIL.from) {
 		g.alp = true;
 		shift(g, g.x - TRAIL.from + ALP.x);

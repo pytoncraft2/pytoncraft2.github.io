@@ -10,6 +10,7 @@ import {
 	CLIFF,
 	EDGE,
 	FAR,
+	VALE,
 	FLIGHT,
 	GROVE,
 	LAKE,
@@ -27,6 +28,8 @@ import {
 	alpGround,
 	altitude,
 	plainY,
+	valeY,
+	valeDepth,
 	bedY,
 	createGame,
 	crossings,
@@ -118,6 +121,10 @@ const blend = (t: number): Palette => ({
 	helmet: mix(day.helmet, night.helmet, t),
 	tree: mix(day.tree, night.tree, t)
 });
+/** Couleurs de l'arc-en-ciel, de l'extérieur vers l'intérieur. */
+const RAINBOW = ['#e8505b', '#f29b4a', '#f4d35e', '#6fcf86', '#4fa9e0', '#6c6fd6', '#a86ad0'];
+/** Coucher du soleil, après l'orage : il commence à `from` et finit `span` plus loin, juste avant la falaise. */
+const SUNSET = { from: 17500, span: 700 };
 const sparks = ['#f2b45a', '#ff8a9a', '#8fe3ff', '#9be3b4', '#fcf7f8'];
 
 /** Rafale : un trait effilé qui file le long d'une courbe, parfois terminé par une boucle. */
@@ -1328,15 +1335,21 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			canvas.height = Math.round(h * dpr);
 		}
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-		// La nuit tombe jusqu'à la falaise ; l'aube se lève pendant l'envol.
-		// Dans la clairière, il fait toujours nuit.
+		// Le soir avance jusqu'à la fin de l'orage, le soleil se couche juste avant la falaise ; l'aube se
+		// lève pendant l'envol. Sous l'orage, les nuages assombrissent tout et cachent le soleil : l'éclaircie
+		// le retrouve bas, avec l'arc-en-ciel. Dans la clairière, il fait toujours nuit.
 		// Sur la montagne, l'heure avance comme si l'on restait sur la plaine.
 		const when = game.alp
 			? TRAIL.from + ((TRAIL.back - TRAIL.from) * (game.x - ALP.x)) / ALP.end
 			: game.x;
-		const dusk = game.grove
+		const sun = game.grove
 			? 1
-			: smooth((when / CLIFF - 0.42) / 0.48) * (1 - 0.3 * smooth((when - CLIFF - 300) / 2300));
+			: (0.6 * smooth((when / CLIFF - 0.42) / 0.5) + 0.4 * smooth((when - SUNSET.from) / SUNSET.span)) *
+				(1 - 0.3 * smooth((when - CLIFF - 300) / 2300));
+		const cover =
+			game.grove || game.alp ? 0 : 0.9 * smooth((when - 11800) / 1200) * (1 - smooth((when - 16800) / 500));
+		const dusk = Math.max(sun, cover),
+			clouded = cover / 0.9;
 		col = blend(dusk);
 		// `let` : à l'arrivée, le paysage se rapproche du cycliste (voir plus bas), pas le ciel.
 		let scale = Math.min(w / Math.max(800, Math.min(1250, w)), h / 560),
@@ -1367,7 +1380,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.fillRect(0, 0, w, h);
 		const weather = weatherAt(game.x),
 			under = sheltered(game);
-		const sunset = 4 * dusk * (1 - dusk);
+		const sunset = 4 * sun * (1 - sun) * (1 - clouded);
 		if (sunset > 0.02) {
 			const glow = ctx.createLinearGradient(0, horizon * 0.2, 0, horizon);
 			glow.addColorStop(0, 'rgb(240 150 110 / 0)');
@@ -1375,9 +1388,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.fillStyle = glow;
 			ctx.fillRect(0, 0, w, horizon);
 		}
-		disc(w * 0.72, horizon * (0.25 + dusk * 0.9), 36 * scale, '#f2b45a');
-		if (dusk > 0.5) {
-			ctx.globalAlpha = dusk * 2 - 1;
+		ctx.globalAlpha = 1 - clouded;
+		disc(w * 0.72, horizon * (0.25 + sun * 0.9), 36 * scale, '#f2b45a');
+		ctx.globalAlpha = 1;
+		if (sun > 0.7) {
+			ctx.globalAlpha = (sun - 0.7) / 0.3;
 			disc(w * 0.82, horizon * 0.3, 24 * scale, '#e8eef0');
 			for (let i = 0; i < 40; i += 1)
 				disc(((i * 0.618034) % 1) * w, ((i * i * 0.414214) % 1) * horizon * 0.6, 1, '#ffffff');
@@ -1414,6 +1429,24 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				2,
 				'#cfdcff'
 			);
+			ctx.globalAlpha = 1;
+		}
+		// Après l'orage, à l'opposé du soleil bas : un grand arc-en-ciel, qui s'éteint au coucher.
+		const rainbow =
+			game.grove || game.alp
+				? 0
+				: smooth((when - 17150) / 400) * (1 - smooth((when - SUNSET.from - 350) / 300));
+		if (rainbow > 0.01) {
+			const r = horizon * 0.95,
+				band = 8 * scale;
+			ctx.globalAlpha = 0.5 * rainbow;
+			RAINBOW.forEach((c, i) => {
+				ctx.beginPath();
+				ctx.arc(w * 0.32, horizon * 1.08, r - i * band, Math.PI, 2 * Math.PI);
+				ctx.lineWidth = band + 0.5;
+				ctx.strokeStyle = c;
+				ctx.stroke();
+			});
 			ctx.globalAlpha = 1;
 		}
 		ridge(horizon, 190 * scale, 130 * scale, (cam + game.pan) * 0.08 * still, col.far, w, h);
@@ -1502,6 +1535,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			})
 		);
 		ctx.restore();
+		vale(left, right, still, dusk);
 		// Vue d'en haut, la route de la plaine s'efface : il n'y en a qu'une sous les roues.
 		ctx.globalAlpha = 1 - 0.75 * smooth((height - 60) / 110);
 		line(surface, 4, col.road);
@@ -2225,6 +2259,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	}
 	/** Décalage vertical de la caméra par rapport à la route ; nul aux deux raccords avec la plaine. */
 	function cameraSink() {
+		// Dans la vallée, la caméra descend presque autant que le chemin : la route reste en haut de l'image.
+		if (game.low)
+			return 0.72 * Math.max(valeDepth(game.x), valeDepth(game.x + 230)) * smooth((game.x - VALE.from) / 250);
 		if (!game.alp) return 0;
 		const here = (u: number) => {
 			const level = game.cavern
@@ -3211,6 +3248,261 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			);
 		}
 	}
+	/**
+	 * Décalages où dessiner la vallée : sur la montagne, la plaine copiée la montre au départ (juste
+	 * après le panneau) et à l'arrivée (au retour du sentier bonus).
+	 */
+	const valeShifts = () => (game.alp ? [ALP.x - TRAIL.from, ALP.x + ALP.end - TRAIL.back] : [0]);
+	/**
+	 * Vallée de la cascade, sous la route. Le versant boisé descend de la route au chemin du VTT, à peine
+	 * marqué tant qu'on ne l'a pas choisi ; un petit cairn au bord de la route le signale. Au milieu,
+	 * l'entaille de la chute, sous le pont : la rivière tombe sur deux paliers jusqu'au fond, puis longe
+	 * le chemin entre les rochers.
+	 */
+	function vale(left: number, right: number, still: number, dusk: number) {
+		for (const shift of valeShifts()) {
+			if (right - shift < VALE.from - 60 || left - shift > VALE.to + 20) continue;
+			ctx.save();
+			ctx.translate(shift, 0);
+			valley(left - shift, right - shift, still, dusk);
+			ctx.restore();
+		}
+	}
+	/** La vallée en abscisses de la plaine : la route y est `groundY`. */
+	function valley(left: number, right: number, still: number, dusk: number) {
+		const t = still ? game.t : 0,
+			from = Math.max(VALE.from, Math.floor(left / 10) * 10),
+			to = Math.min(VALE.to, right),
+			[bank, back] = VALE.notch,
+			path: Point[] = [],
+			top: Point[] = [];
+		for (let x = from; x <= to + 10; x += 10) {
+			path.push([x, valeY(x)]);
+			top.push([x, groundY(x) + 2]);
+		}
+		// Le versant, un peu plus loin que le sol du premier plan, dans les verts des collines.
+		poly([...path, ...top.reverse()], mix('#7fae98', '#0b2236', dusk));
+		// Sapins du versant, épars et par bosquets ; aucun dans l'entaille. Les plus hauts sur la pente
+		// sont plus loin : dessinés d'abord, un peu plus petits.
+		const hash = (n: number) => {
+				const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+				return v - Math.floor(v);
+			},
+			greens = [
+				mix('#3f8f78', '#0d3838', dusk),
+				mix('#478f73', '#0f3a36', dusk),
+				mix('#37806c', '#0b3233', dusk)
+			],
+			trunk = mix('#5f4a40', '#15100f', dusk),
+			trees: { x: number; base: number; h: number; tone: string; row: number }[] = [];
+		for (let i = Math.floor((from - VALE.from) / 28) - 2; VALE.from + i * 28 < to + 60; i += 1) {
+			const x = VALE.from + i * 28 + hash(i) * 24,
+				depth = valeDepth(x),
+				// Bosquets : plus serrés là où cette ondulation lente est haute.
+				clump = 0.5 + 0.5 * Math.sin(i * 0.23) * Math.sin(i * 0.071 + 1);
+			if (depth < 60 || (x > bank - 60 && x < back + 60) || hash(i + 0.5) > 0.25 + 0.55 * clump) continue;
+			const row = 0.22 + 0.68 * hash(i + 0.25),
+				// La pointe reste sous la route : la ligne de la route est tracée par-dessus.
+				h = Math.min((48 + 44 * hash(i + 0.75)) * (0.8 + 0.3 * row), (depth * row - 8) / 1.02);
+			if (h < 30) continue;
+			trees.push({
+				x,
+				row,
+				base: groundY(x) + depth * row,
+				h,
+				tone: greens[Math.floor(hash(i + 0.125) * 3)]
+			});
+		}
+		trees.sort((p, q) => p.row - q.row);
+		for (const { x, base, h, tone } of trees) {
+			line(
+				[
+					[x, base],
+					[x, base - h * 0.3]
+				],
+				Math.max(3, h * 0.06),
+				trunk
+			);
+			for (const [at, half] of [
+				[0.2, 0.32],
+				[0.45, 0.24],
+				[0.68, 0.16]
+			])
+				poly(
+					[
+						[x - h * half, base - h * at],
+						[x + h * half, base - h * at],
+						[x, base - h * (at + 0.34)]
+					],
+					tone
+				);
+		}
+		if (right > bank - 40 && left < back + 40) cascade(still, dusk);
+		// Le chemin : à peine une trace, sauf une fois choisi.
+		const marked = game.valley || game.low;
+		ctx.globalAlpha = marked ? 1 : 0.35;
+		line(path, marked ? 5 : 2.5, marked ? '#f2b45a' : col.road);
+		ctx.globalAlpha = 1;
+		// La rivière, au pied de la chute, devant le chemin : elle file entre les rochers.
+		const river: [number, number] = [bank - 30, VALE.climb - 30];
+		if (right > river[0] && left < river[1]) {
+			const water = mix('#7cc3d6', '#1a4a66', dusk),
+				foam = mix('#eef8fb', '#9ab4c4', dusk),
+				surface: Point[] = [],
+				bed: Point[] = [];
+			for (let x = river[0]; x <= river[1]; x += 12) {
+				const thin = smooth((x - river[0]) / 60) * smooth((river[1] - x) / 160);
+				surface.push([x, valeY(x) + 8 + Math.sin(x / 30 + t * 3) * 1.5]);
+				bed.push([x, valeY(x) + 8 + 22 * thin]);
+			}
+			poly([...surface, ...bed.reverse()], water);
+			ctx.globalAlpha = 0.8;
+			for (let x = river[0] + 20; x < river[1] - 40; x += 37) {
+				const at = (x + t * 70) % 37;
+				line(
+					[
+						[x + at, valeY(x) + 14],
+						[x + at + 10, valeY(x) + 14]
+					],
+					2,
+					foam
+				);
+			}
+			ctx.globalAlpha = 1;
+			const stone = mix('#a49890', '#2a2a32', dusk);
+			for (let i = 0; i < 9; i += 1) {
+				const x = river[0] + 70 + i * 103 + ((i * 41) % 37);
+				if (x > river[1] - 60) break;
+				const r = 7 + ((i * 13) % 8);
+				ctx.beginPath();
+				ctx.ellipse(x, valeY(x) + 16, r * 1.4, r, 0, Math.PI, 2 * Math.PI);
+				ctx.fillStyle = stone;
+				ctx.fill();
+			}
+		}
+		// Cairn au bord de la route, au départ du chemin.
+		const cx = VALE.from - 26;
+		[
+			[0, 7, 4],
+			[1, 5.5, 11],
+			[-1, 4, 17]
+		].forEach(([dx, r, h]) => {
+			ctx.beginPath();
+			ctx.ellipse(cx + dx, groundY(cx) - h, r, r * 0.7, 0, 0, 7);
+			ctx.fillStyle = mix('#b3a79c', '#3a3a44', dusk);
+			ctx.fill();
+		});
+	}
+	/**
+	 * Entaille de la chute, vue de face, sous le pont : la rivière arrive sur deux paliers, puis tombe le
+	 * long de la paroi jusqu'au fond de la vallée, dans la bruine. Le pont la franchit au niveau de la route.
+	 */
+	function cascade(still: number, dusk: number) {
+		const t = still ? game.t : 0,
+			[bank, back] = VALE.notch,
+			[from, to] = VALE.bridge,
+			y = groundY,
+			wall: Point[] = [];
+		for (let x = bank - 50; x <= back + 50; x += 10) wall.push([x, valeY(x) + 2]);
+		for (let x = back + 50; x >= bank - 50; x -= 10) {
+			const edge = smooth((x - bank + 50) / 60) * smooth((back + 50 - x) / 60);
+			wall.push([x, y(x) + 2 + 30 * (1 - edge)]);
+		}
+		poly(wall, mix('#6c5a53', '#08080c', dusk));
+		const ledges = [26, 82],
+			wide = [bank + 10, back - 10],
+			water = mix('#7cc3d6', '#1a4a66', dusk),
+			foam = mix('#eef8fb', '#9ab4c4', dusk),
+			edge = (k: number) => {
+				const points: Point[] = [];
+				for (let x = wide[0]; x <= wide[1]; x += 16)
+					points.push([x, y(x) + ledges[k] + Math.sin(x / (k ? 90 : 60) + k) * (k ? 6 : 4)]);
+				return points;
+			};
+		const upper = edge(0),
+			lower = edge(1),
+			deep = (x: number) => valeY(x) + 4;
+		poly([...upper, ...lower.slice().reverse()], water);
+		poly([...lower, ...lower.map(([x]): Point => [x, deep(x)]).reverse()], water);
+		// Filets d'eau qui tombent : traits clairs qui défilent vers le bas.
+		ctx.globalAlpha = 0.8;
+		for (let x = wide[0] + 8; x < wide[1]; x += 23) {
+			const seed = (x * 0.618) % 1,
+				head = y(x) + ledges[1] + Math.sin(x / 90 + 1) * 6,
+				span = deep(x) - head,
+				run = 40 + seed * 50,
+				speed = 140 + seed * 90;
+			for (let k = 0; k < 4; k += 1) {
+				const at = head + ((t * speed + seed * span + (k * span) / 4) % span);
+				line(
+					[
+						[x, at],
+						[x + 1, Math.min(deep(x), at + run)]
+					],
+					2 + seed * 1.5,
+					foam
+				);
+			}
+		}
+		ctx.globalAlpha = 1;
+		line(upper, 3, foam);
+		line(lower, 4, foam);
+		// Rideau court du premier palier au second.
+		ctx.globalAlpha = 0.7;
+		for (let x = wide[0] + 20; x < wide[1]; x += 31) {
+			const a = y(x) + ledges[0] + 3,
+				b = y(x) + ledges[1] - 3,
+				at = a + ((t * 90 + x) % (b - a));
+			line(
+				[
+					[x, a],
+					[x, at]
+				],
+				2,
+				foam
+			);
+		}
+		// Écume au pied de la chute.
+		for (let i = 0; i < 14; i += 1) {
+			const x = wide[0] + ((i + 0.5) / 14) * (wide[1] - wide[0]),
+				puff = Math.sin(t * 1.6 + i * 1.7);
+			ctx.globalAlpha = 0.45 + 0.15 * puff;
+			ctx.beginPath();
+			ctx.ellipse(x, valeY(x) - 4, 26 + (i % 3) * 6 + puff * 3, 9 + (i % 2) * 4, 0, Math.PI, 2 * Math.PI);
+			ctx.fillStyle = foam;
+			ctx.fill();
+		}
+		ctx.globalAlpha = 1;
+		// Le pont : deux piles jusqu'au fond, le tablier sous la route et le garde-corps au-dessus du vide.
+		for (const k of [1, 2]) {
+			const px = from + ((to - from) * k) / 3;
+			poly(
+				[
+					[px - 8, y(px) + 8],
+					[px + 8, y(px) + 8],
+					[px + 14, valeY(px) + 2],
+					[px - 14, valeY(px) + 2]
+				],
+				mix('#9a8d84', '#22222a', dusk)
+			);
+		}
+		const deck: Point[] = [];
+		for (let x = from - 10; x <= to + 10; x += 16) deck.push([x, y(x) + 7]);
+		line(deck, 8, col.road);
+		const rail: Point[] = [];
+		for (let x = from + 70; x <= to - 70; x += 32) {
+			line(
+				[
+					[x, y(x)],
+					[x, y(x) - 15]
+				],
+				2,
+				col.road
+			);
+			rail.push([x, y(x) - 15]);
+		}
+		line(rail, 2, col.road);
+	}
 	/** Voile d'eau par-dessus le cycliste, puis la surface ondulée. */
 	function water(left: number, right: number, still: number) {
 		if (!lakeSeen(left, right)) return;
@@ -3405,17 +3697,22 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			const x = at - game.pan;
 			if ((x > CLIFF - 8 && x < FAR + 8) || (x > LAKE.from - 10 && x < LAKE.to + 10)) continue;
 			if (game.alp && x > ALP.x + ALP.cable && x < ALP.x + ALP.foot) continue;
+			const vale = valeShifts().map((s) => x - s);
+			if (vale.some((v) => v > VALE.bridge[0] - 10 && v < VALE.bridge[1] + 10)) continue;
 			const local = weatherAt(x).wind,
 				lean = local * 10 + (still ? Math.sin(game.t * 5 + at) * (1 + Math.abs(local) * 2) : 0);
-			const y = game.alp ? plainY(x) : groundY(x);
-			line(
-				[
-					[x, y],
-					[x + lean, y - 11]
-				],
-				2,
-				col.tree
-			);
+			const y = game.alp ? plainY(x) : groundY(x),
+				// Sur le chemin de la vallée aussi, à l'abri du vent.
+				low = vale.map(valeDepth).find((d) => d > 8);
+			for (const [ground, bend] of low ? [[y, lean], [y + low, lean * 0.3]] : [[y, lean]])
+				line(
+					[
+						[x, ground],
+						[x + bend, ground - 11]
+					],
+					2,
+					col.tree
+				);
 		}
 	}
 	function foldedJet() {
@@ -3503,6 +3800,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			crossed = new Map();
 			drive = 0;
 			ambient = -9;
+		},
+		/** Cadrage de la dernière image, en pixels CSS : `x` du monde devient `(x - cam) * scale`. */
+		viewport() {
+			return { ...view };
 		},
 		/** Sentier ou panneau touché, en pixels du canvas. */
 		trailAt(px: number, py: number) {
