@@ -13,6 +13,8 @@ import {
 	VALE,
 	FLIGHT,
 	GROVE,
+	HIVE,
+	WOODS,
 	LAKE,
 	LEAP,
 	RING,
@@ -53,6 +55,7 @@ import {
 	surfing,
 	weatherAt,
 	wetness,
+	woodsY,
 	type Crossing,
 	type Game,
 	type PathIndex,
@@ -183,7 +186,10 @@ const snowOn = (u: number) =>
 	u < ALP.cable
 		? smooth((altitude(u) - 330) / 130)
 		: 1 - smooth((u - ALP.thaw + 260) / 300);
-const snowAt = (g: Game) => (g.alp ? snowOn(g.x - ALP.x) : 0);
+/** Altitude du sentier du sous-bois, et sa neige : elle suit sa propre hauteur, pas celle du sentier bonus. */
+const woodsAltitude = (u: number) => altitude(u) - (woodsY(u) - alpBase(u));
+const woodsSnow = (u: number) => smooth((woodsAltitude(u) - 330) / 130);
+const snowAt = (g: Game) => (g.alp ? (g.woods ? woodsSnow : snowOn)(g.x - ALP.x) : 0);
 /** Paliers du sol, par altitude : terre, forêt, roche, neige. */
 const strata = [
 	[0, '#8a7468'],
@@ -2343,6 +2349,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		if (game.alp) wisps(left, right, still);
 		rings(left, right, still, true);
 		secrets(still);
+		bees(still);
 		if (game.phase === 'swim') mist(left, right, bottom, still, 0.45);
 		if (game.hasJet && !airborne) placed(game.x - 13, y - hop - 42, foldedJet, -0.2);
 		water(left, right, still);
@@ -2775,6 +2782,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const here = (u: number) => {
 			const level = game.cavern
 				? cavernY(u)
+				: game.woods
+					? woodsY(u)
 				: onCable(game)
 					? riderY(game, ALP.x + Math.min(u, ALP.dock))
 					: alpBase(u);
@@ -2831,7 +2840,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		massif(from, to, bottom, {
 			grown,
 			tint: 180 + u * 3,
-			tone: mix('#5a9f8b', '#0a2038', dusk)
+			tone: mix('#5a9f8b', '#0a2038', dusk),
+			dusk
 		});
 		ctx.restore();
 	}
@@ -2842,7 +2852,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		return plainY(ALP.x + u) - (low + (altitude(u) - low) * grown);
 	}
 	/** Roche, couverture du sol et sapins, de `from` à `to` en abscisses locales. */
-	function massif(from: number, to: number, bottom: number, far: { grown: number; tint: number; tone: string }) {
+	function massif(
+		from: number,
+		to: number,
+		bottom: number,
+		far: { grown: number; tint: number; tone: string; dusk: number }
+	) {
 		firs(from, to, far);
 		// Profil découpé aux bords exacts des vides ; le fond de la crevasse est le sol de la grotte.
 		const marks = [0, ALP.cable + 20, ALP.dock - 20, ALP.lip, ALP.land, ALP.foot];
@@ -2877,6 +2892,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			const taper = (u: number) => (k === 3 ? smooth((u - start) / 60) * smooth((end - u) / 60) : 1);
 			poly([...top, ...top.map(([x, y]): Point => [x, y + thickness(x - ALP.x) * taper(x - ALP.x)]).reverse()], cover);
 			line(top, 4, col.road);
+			if (k === 0) woods(from, to, far);
 			if (k === 0 && far.tint < to) {
 				// Au loin, tout prend la teinte des collines ; le tracé du sentier reste deviné.
 				const veil = (strength: number) => {
@@ -2918,9 +2934,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 	const thickness = (u: number) =>
 		Math.max(0, (9 + 15 * snowOn(u) + 4 * Math.sin((ALP.x + u) / 37)) * smooth(altitude(u) / 12));
 	/** Couleur de la couverture : le palier d'altitude, puis la neige par-dessus. */
-	function coverAt(u: number) {
-		const h = altitude(u),
-			tones = [
+	function coverAt(u: number, h = altitude(u), snow = snowOn(u)) {
+		const tones = [
 				[0, '#6b9a80'],
 				[170, '#55806a'],
 				[300, '#7a7568'],
@@ -2932,7 +2947,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			[high, b] = tones[k + 1];
 		const t = Math.max(0, Math.min(1, (h - low) / (high - low)));
 		const base = rgb(a).map((n, i) => n + (rgb(b)[i] - n) * t);
-		return `rgb(${base.map((n, i) => Math.round(n + (rgb(WHITE)[i] - n) * snowOn(u))).join(' ')})`;
+		return `rgb(${base.map((n, i) => Math.round(n + (rgb(WHITE)[i] - n) * snow)).join(' ')})`;
 	}
 	/** Panneau du sentier : une flèche vers la route, une vers le haut, ornée d'un flocon. */
 	function fork(left: number, right: number) {
@@ -3202,8 +3217,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const top: Point[] = [];
 		const reach = Math.max(20, wheelbase[game.vehicle] / 2 + 16);
 		for (let x = game.x - reach; x <= game.x + reach; x += 4) top.push([x, riderY(game, x)]);
-		poly([...top, ...top.map(([x, y]): Point => [x, y + depth + 3]).reverse()], WHITE);
-		line(top, 4, col.road);
+		// Sur le sous-bois, la neige est celle de sa couverture, encore mêlée de roche en bas : un blanc pur
+		// s'y verrait glisser sous les roues.
+		const u = game.x - ALP.x;
+		poly(
+			[...top, ...top.map(([x, y]): Point => [x, y + depth + 3]).reverse()],
+			game.woods ? coverAt(u, woodsAltitude(u), woodsSnow(u)) : WHITE
+		);
+		// Sur le sous-bois, le bord du sol est la trace dorée du sentier choisi.
+		if (game.woods) line(top, 5, '#f2b45a');
+		else line(top, 4, col.road);
 	}
 	/** Sapins : verts en bas, blanchis en montant, rares vers le sommet. */
 	function firs(from: number, to: number, far: { grown: number; tint: number; tone: string }) {
@@ -3603,6 +3626,271 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				);
 			}, dive * 0.22);
 			ctx.globalAlpha = 1;
+		}
+	}
+	/**
+	 * Sentier du sous-bois : sous le sentier bonus, un versant boisé, puis la trace du sentier, à peine
+	 * visible sauf une fois choisi, et l'arbre de la ruche. Vu de la plaine, il suit la colline (`far.grown`).
+	 */
+	function woods(from: number, to: number, far: { grown: number; tint: number; tone: string; dusk: number }) {
+		const a = Math.max(WOODS.from, Math.floor(from / 10) * 10),
+			b = Math.min(WOODS.to, to + 10);
+		if (a >= b) return;
+		const lower = (u: number) => slopeAt(u, far.grown) - alpGround(u),
+			upper = (u: number) => slopeAt(u, far.grown) + thickness(u),
+			// Au départ et à l'arrivée, la trace rejoint la ligne du sentier bonus, au-dessus de sa couverture.
+			line0 = (u: number) => Math.max(slopeAt(u, far.grown), woodsY(u) + lower(u)),
+			path = (u: number) => Math.max(upper(u), line0(u)),
+			top: Point[] = [],
+			trace: Point[] = [],
+			edge: Point[] = [];
+		for (let u = a; u <= b; u += 10) {
+			top.push([ALP.x + u, upper(u)]);
+			trace.push([ALP.x + u, path(u)]);
+			edge.push([ALP.x + u, line0(u)]);
+		}
+		// Versant : vert de forêt, blanchi en montant, comme la couverture du sentier bonus au même endroit.
+		const slope = ctx.createLinearGradient(ALP.x + a, 0, ALP.x + b, 0),
+			night = rgb('#0b2236');
+		for (let i = 0; i <= 16; i += 1) {
+			const u = a + ((b - a) * i) / 16,
+				snow = Math.max(woodsSnow(u), snowOn(u) * 0.8),
+				day = rgb('#7fae98').map((n, k) => n + (rgb(WHITE)[k] - n) * snow);
+			slope.addColorStop(i / 16, `rgb(${day.map((n, k) => Math.round(n + (night[k] - n) * far.dusk)).join(' ')})`);
+		}
+		poly([...trace, ...top.reverse()], slope);
+		// Sapins du versant, plus petits que ceux du sentier bonus : ils restent sous lui.
+		const greens = [mix('#3f8f78', '#0d3838', far.dusk), mix('#37806c', '#0b3233', far.dusk)],
+			trunk = mix('#5f4a40', '#15100f', far.dusk);
+		for (let i = 0; WOODS.from + 60 + i * 64 < WOODS.to - 60; i += 1) {
+			const u = WOODS.from + 60 + i * 64 + ((i * 37) % 23),
+				depth = path(u) - upper(u),
+				row = 0.35 + ((i * 53) % 40) / 100;
+			if (u < a || u > b || depth < 50 || Math.abs(u - HIVE.u) < 70 || i % 3 === 1) continue;
+			const base = path(u) - depth * (1 - row),
+				h = Math.min(70, depth * row * 0.9),
+				snow = woodsSnow(u);
+			line(
+				[
+					[ALP.x + u, base],
+					[ALP.x + u, base - h * 0.3]
+				],
+				3,
+				trunk
+			);
+			for (const [at, half] of [
+				[0.2, 0.32],
+				[0.45, 0.24],
+				[0.68, 0.16]
+			])
+				poly(
+					[
+						[ALP.x + u - h * half, base - h * at],
+						[ALP.x + u + h * half, base - h * at],
+						[ALP.x + u, base - h * (at + 0.34)]
+					],
+					greens[i % 2]
+				);
+			if (snow > 0.05)
+				for (const [at, half] of [
+					[0.2, 0.32],
+					[0.45, 0.24],
+					[0.68, 0.16]
+				])
+					poly(
+						[
+							[ALP.x + u - h * half * 0.5 * snow, base - h * (at + 0.34 - 0.17 * snow)],
+							[ALP.x + u + h * half * 0.5 * snow, base - h * (at + 0.34 - 0.17 * snow)],
+							[ALP.x + u, base - h * (at + 0.34)]
+						],
+						WHITE
+					);
+		}
+		// Couverture du sentier : terre de forêt, puis neige en montant.
+		const ground = ctx.createLinearGradient(ALP.x + a, 0, ALP.x + b, 0);
+		for (let i = 0; i <= 16; i += 1) {
+			const u = a + ((b - a) * i) / 16;
+			ground.addColorStop(i / 16, coverAt(u, woodsAltitude(u), woodsSnow(u)));
+		}
+		poly(
+			[...edge, ...edge.map(([x, y]): Point => [x, y + 6 + 14 * woodsSnow(x - ALP.x)]).reverse()],
+			ground
+		);
+		const marked = game.woods || game.woodsPick;
+		ctx.globalAlpha = marked ? 1 : 0.4;
+		line(edge, marked ? 5 : 2.5, marked ? '#f2b45a' : col.road);
+		ctx.globalAlpha = 1;
+		if (a < HIVE.u + 120 && b > HIVE.u - 120) hiveTree(far);
+	}
+	/** Hauteur de la ruche au-dessus du sentier, et de son entrée, d'où sortent les abeilles. */
+	const HANG = { top: 118, middle: 98, mouth: 84 };
+	/**
+	 * Arbre de la ruche, sur le sentier du sous-bois : une branche part vers le sentier, la ruche y pend
+	 * au-dessus du passage, et la couronne monte jusqu'au sentier bonus. Agitée, la ruche tremble. Comme les
+	 * sapins, il sort avec la colline et se voile au loin (`far`).
+	 */
+	function hiveTree(far: { grown: number; tint: number; tone: string }) {
+		const size = HIVE.u > HILL.from ? far.grown : 1;
+		if (!size) return;
+		const haze = smooth((HIVE.u - far.tint) / TINT),
+			{ stir, mood } = game.hive,
+			shake = !reduced && mood !== 'friend' ? Math.sin(game.t * 38) * 1.4 * stir : 0;
+		/** `veil` : tout d'une seule couleur, pour poser le voile par-dessus. */
+		const shape = (veil?: string) => {
+			const bark = veil ?? '#6b5250';
+			poly(
+				[
+					[-52, 4],
+					[-48, -96],
+					[-30, -96],
+					[-26, 4]
+				],
+				bark
+			);
+			disc(-66, -126, 30, veil ?? col.tree);
+			disc(-14, -132, 30, veil ?? col.tree);
+			disc(-40, -158, 38, veil ?? col.tree);
+			// Une branche sort du feuillage, au-dessus du sentier.
+			line(
+				[
+					[-24, -112],
+					[-8, -120],
+					[8, -HANG.top - 3]
+				],
+				4,
+				bark
+			);
+			// La ruche : des rayons empilés, plus larges au milieu, et l'entrée sombre en bas.
+			placed(shake, 0, () => {
+				line(
+					[
+						[0, -HANG.top - 2],
+						[0, -HANG.top + 4]
+					],
+					2,
+					bark
+				);
+				const rows: [number, number, number][] = [
+					[-HANG.top + 6, 7, 4.5],
+					[-HANG.top + 13, 11.5, 6],
+					[-HANG.middle, 14, 7],
+					[-HANG.middle + 8, 12.5, 6.5],
+					[-HANG.mouth + 2, 8.5, 4.5]
+				];
+				for (const [y, rx, ry] of rows) {
+					ctx.beginPath();
+					ctx.ellipse(0, y, rx, ry, 0, 0, 7);
+					ctx.fillStyle = veil ?? '#e3a63c';
+					ctx.fill();
+					ctx.lineWidth = 1.2;
+					ctx.strokeStyle = veil ?? '#b7792a';
+					ctx.stroke();
+				}
+				ctx.beginPath();
+				ctx.ellipse(0, -HANG.mouth + 2, 3.5, 2.4, 0, 0, 7);
+				ctx.fillStyle = veil ?? '#2b2320';
+				ctx.fill();
+			});
+		};
+		placed(ALP.x + HIVE.u, woodsY(HIVE.u) + slopeAt(HIVE.u, far.grown) - alpGround(HIVE.u), () => {
+			ctx.scale(size, size);
+			shape();
+			if (haze > 0.01) shape(far.tone.replace(')', ` / ${(haze * 0.75).toFixed(3)})`));
+		});
+	}
+	/** Une abeille, de profil, vers `way` (1 à droite, -1 à gauche). */
+	function bee(x: number, y: number, way: number, flap: number) {
+		ctx.beginPath();
+		ctx.ellipse(x, y, 3.4, 2.5, 0, 0, 7);
+		ctx.fillStyle = '#f2c94c';
+		ctx.fill();
+		ctx.lineWidth = 1;
+		ctx.strokeStyle = '#2b2320';
+		ctx.stroke();
+		line(
+			[
+				[x - 0.6 * way, y - 2.3],
+				[x - 0.6 * way, y + 2.3]
+			],
+			1.3,
+			'#2b2320'
+		);
+		ctx.globalAlpha *= 0.75;
+		ctx.beginPath();
+		ctx.ellipse(x - way, y - 3.4 - flap, 2.2, 1.4, -0.4 * way, 0, 7);
+		ctx.fillStyle = '#ffffff';
+		ctx.fill();
+		ctx.globalAlpha /= 0.75;
+	}
+	/**
+	 * Les abeilles : quelques-unes autour de la ruche, « ? » quand elles nous remarquent, plus nombreuses et plus
+	 * vives quand la vitesse les agite.
+	 * En colère (« !! »), l'essaim fond sur le voyageur et le suit tant qu'il fuit, puis rentre. Au pas, elles
+	 * le saluent (« ♥ ») : trois l'accompagnent un moment.
+	 */
+	function bees(still: number) {
+		// Comme l'arbre, elles sortent avec la colline une fois sur le sentier bonus.
+		if (!game.alp) return;
+		const grown = smooth((game.x - ALP.x) / 320),
+			drop = slopeAt(HIVE.u, grown) - alpGround(HIVE.u),
+			t = still ? game.t : 0,
+			{ mood, stir, at } = game.hive,
+			since = game.t - at,
+			hx = ALP.x + HIVE.u,
+			hy = woodsY(HIVE.u) + drop - HANG.middle,
+			mouth = woodsY(HIVE.u) + drop - HANG.mouth,
+			flap = still ? Math.abs(Math.sin(game.t * 60)) * 1.2 : 0.6,
+			head = riderY(game, game.x) - 58,
+			/** Bruit fixe par abeille : chacune a son orbite. */
+			seed = (i: number) => {
+				const v = Math.sin(i * 91.7 + 13.1) * 43758.5453;
+				return v - Math.floor(v);
+			};
+		if (Math.abs(game.x - hx) > 1600 || !grown) return;
+		ctx.globalAlpha = grown;
+		// Autour de la ruche, celles qui ne sont pas parties.
+		const home = mood === 'angry' ? 1 : mood === 'friend' ? 3 : 3 + Math.round(stir * 8),
+			wide = 16 + stir * 26,
+			fast = 1.4 + stir * 5;
+		for (let i = 0; i < home; i += 1) {
+			const a = t * fast * (0.7 + seed(i) * 0.6) + seed(i + 0.5) * 7,
+				r = wide * (0.55 + seed(i + 0.25) * 0.45);
+			bee(hx + Math.cos(a) * r, hy + 10 + Math.sin(a * 1.3) * r * 0.55, Math.sin(a) > 0 ? -1 : 1, flap);
+		}
+		ctx.globalAlpha = 1;
+		if (mood === 'wary') mark('?', hx + 2, hy - 34);
+		if (mood === 'angry') {
+			if (since < 1.4) mark('!!', hx + 2, hy - 34, 1 - smooth((since - 0.8) / 0.6));
+			const swarm = 14,
+				go = smooth(since / 0.45),
+				back = smooth((since - HIVE.chase) / 1.2);
+			if (back < 1) {
+				ctx.globalAlpha = 1 - back;
+				for (let i = 0; i < swarm; i += 1) {
+					const a = t * (5 + seed(i) * 4) + seed(i + 0.5) * 7,
+						r = 10 + seed(i + 0.25) * 18,
+						// Elles traînent un peu derrière, et décrochent en rentrant.
+						tx = game.x - 4 - back * 260 + Math.cos(a) * r,
+						ty = head + Math.sin(a * 1.4) * r * 0.6;
+					bee(hx + (tx - hx) * go, mouth + (ty - mouth) * go, 1, flap);
+				}
+				ctx.globalAlpha = 1;
+			}
+		}
+		if (mood === 'friend') {
+			if (since < 1.8) mark('♥', hx + 2, hy - 34, 1 - smooth((since - 1.2) / 0.6));
+			const out = smooth(since / 0.6),
+				home = smooth((since - 2.6) / 1);
+			if (home < 1) {
+				ctx.globalAlpha = 1 - home;
+				for (let i = 0; i < 3; i += 1) {
+					const a = t * 2.4 + (i * Math.PI * 2) / 3,
+						tx = game.x + 6 + Math.cos(a) * 30,
+						ty = head - 6 + Math.sin(a) * 12;
+					bee(hx + (tx - hx) * out, mouth + (ty - mouth) * out, Math.sin(a) > 0 ? -1 : 1, flap);
+				}
+				ctx.globalAlpha = 1;
+			}
 		}
 	}
 	/** Véhicule sanglé dans le dos, roues contre le dos, l'avant vers les épaules : il suit la position du buste. */
@@ -4326,6 +4614,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			const u = px / view.scale + view.cam - ALP.x,
 				y = (py - view.oy) / view.scale;
 			return u > ALP.fork - 20 && u < ALP.fork + 320 && Math.abs(y - (cavernY(u) - 25)) < 60;
+		},
+		/** Départ du sentier du sous-bois touché, en pixels du canvas. */
+		woodsAt(px: number, py: number) {
+			const u = px / view.scale + view.cam - ALP.x,
+				y = (py - view.oy) / view.scale;
+			return u > WOODS.from - 20 && u < WOODS.from + 420 && Math.abs(y - (woodsY(u) - 25)) < 60;
 		},
 		/** Galerie touchée, en pixels du canvas, ou undefined. */
 		galleryAt(px: number, py: number): PathIndex | undefined {

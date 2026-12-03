@@ -22,7 +22,9 @@ export type GameEvent =
 	| { type: 'gallop' | 'unison' | 'charging' | 'leap' | 'short' | 'splash' }
 	| { type: 'cave' | 'bong' | 'dash' | 'ring' | 'carved' }
 	| { type: 'stir' | 'befriend' | 'flee'; who: Sleeper }
+	| { type: 'hive'; mood: Exclude<HiveMood, 'calm'> }
 	| { type: 'sign' | 'fork' | 'trail' | 'cloud' | 'summit' | 'skis' | 'kicker' | 'grotto' | 'cavern' | 'home' }
+	| { type: 'woods' }
 	| { type: 'grove' | 'leave' | 'mount' | 'swim' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
 	| { type: 'flight' | 'glide' | 'shore' | 'end' };
@@ -89,6 +91,8 @@ export type Game = {
 	/** Secrets : instant où ils se sont produits (-9 tant qu'on ne les a pas vus), et temps passé à attendre. */
 	/** Les deux dormeurs : humeur, et instant où elle a changé. */
 	sleepers: Record<Sleeper, { mood: Mood; at: number }>;
+	/** Ruche : humeur, instant où elle a changé, et agitation de 0 à 1. */
+	hive: { mood: HiveMood; at: number; stir: number };
 	carved: boolean;
 	lingered: number;
 	/** Note de l'atterrissage en deltaplane, ou -1. */
@@ -120,6 +124,9 @@ export type Game = {
 	dive: boolean;
 	/** Dans la grotte de glace, par choix ou faute d'élan pour le tremplin. */
 	cavern: boolean;
+	/** Sentier du sous-bois choisi avec ↓ ; puis en train de le suivre. */
+	woodsPick: boolean;
+	woods: boolean;
 	/** Balade VTT de la vallée choisie avec ↓ ; puis en train de la suivre. */
 	valley: boolean;
 	low: boolean;
@@ -417,6 +424,24 @@ export function alpGround(u: number) {
 }
 export const cavernY = (u: number) =>
 	alpBase(u) + 130 * part(u, ALP.fork, ALP.fork + 440) * (1 - part(u, ALP.merge - 450, ALP.merge));
+/**
+ * Sentier du sous-bois, dans la montée : il quitte le sentier bonus dans le deuxième raidillon (`from`), reste
+ * presque à plat (`rise`, en léger creux, jusqu'à `flat`) pendant que le sentier grimpe au-dessus, passe sous l'arbre de la
+ * ruche, puis remonte le rejoindre au bout du quatrième replat (`to`). On le prend avec ↓ dans les `near`
+ * qui précèdent son départ.
+ */
+export const WOODS = { from: 660, flat: 1320, to: 1950, rise: -20, near: 480 };
+const woodsAlt = (u: number) => {
+	const start = altitude(WOODS.from);
+	return (
+		start +
+		WOODS.rise * part(u, WOODS.from, WOODS.flat) +
+		(altitude(WOODS.to) - start - WOODS.rise) * part(u, WOODS.flat, WOODS.to)
+	);
+};
+/** Hauteur du sentier du sous-bois ; ailleurs, celle du sentier bonus. */
+export const woodsY = (u: number) =>
+	u > WOODS.from && u < WOODS.to ? alpBase(u) + altitude(u) - woodsAlt(u) : alpBase(u);
 /** Hauteur du voyageur sur la montagne : sol, câble, saut par-dessus la crevasse ou grotte. */
 function alpLine(g: Game, u: number) {
 	if (u >= ALP.cable && u <= ALP.dock) {
@@ -425,6 +450,7 @@ function alpLine(g: Game, u: number) {
 		return from + (alpBase(ALP.dock) - from) * t + 40 * Math.sin(Math.PI * t) * (1 - 0.35 * t);
 	}
 	if (g.cavern) return cavernY(u);
+	if (g.woods) return woodsY(u);
 	if (g.soaring) return g.y;
 	// Au-dessus du vide, on n'y est jamais au sol ; mais l'inclinaison se mesure un peu devant et derrière :
 	// la pente du tremplin s'y prolonge, et l'autre bord reste plat.
@@ -589,6 +615,35 @@ function meet(g: Game, dt: number, who: Sleeper, near: boolean, calm: boolean) {
 	else if (s.mood === 'asleep') set('curious', 'stir');
 	else if (linger(g, dt, calm)) set('friend', 'befriend');
 }
+/**
+ * Ruche, pendue à un arbre du sentier du sous-bois (`u`, en abscisse locale de la montagne) : on ne la
+ * rencontre qu'en choisissant ce sentier ; du sentier bonus, on voit seulement sa couronne. À `hear`, les
+ * abeilles nous remarquent (« ? ») : la vitesse, au-delà de `quiet`, les agite alors (`stir`), d'autant plus
+ * vite qu'on va vite, et freiner les calme. À 1, ou si l'on passe dessous trop vite, elles attaquent : on fuit
+ * en pédalant à fond, sans pouvoir freiner, pendant `chase`. Passer dessous au pas : elles nous saluent.
+ */
+export const HIVE = { u: 1290, hear: 360, quiet: 125, range: 120, grow: 1, calm: 0.5, chase: 3 };
+/** `wary` : elles nous ont remarqués ; `angry` et `friend` sont définitifs. */
+export type HiveMood = 'calm' | 'wary' | 'angry' | 'friend';
+/** Bruit perçu par la ruche, de 0 à 1. */
+export const hiveNoise = (g: Game) => Math.min(1, Math.max(0, g.v - HIVE.quiet) / HIVE.range);
+/** Les abeilles poursuivent le voyageur. */
+export const chased = (g: Game) => g.hive.mood === 'angry' && g.t - g.hive.at < HIVE.chase;
+function stepHive(g: Game, dt: number, u: number, last: number) {
+	const h = g.hive,
+		set = (mood: Exclude<HiveMood, 'calm'>) => {
+			h.mood = mood;
+			h.at = g.t;
+			g.events.push({ type: 'hive', mood });
+		};
+	if (h.mood === 'angry' || h.mood === 'friend') return;
+	const near = g.woods && u > HIVE.u - HIVE.hear && last < HIVE.u,
+		loud = near ? hiveNoise(g) : 0;
+	h.stir = Math.max(0, Math.min(1, h.stir + (loud > 0.02 ? HIVE.grow * loud : -HIVE.calm) * dt));
+	if (near && (h.stir >= 1 || (u >= HIVE.u && loud > 0.02))) set('angry');
+	else if (near && u >= HIVE.u) set('friend');
+	else if (near && h.mood === 'calm') set('wary');
+}
 export const inCave = (g: Game) => g.index === CAVE.crossing && g.path === CAVE.path;
 export const noise = (g: Game) => (inCave(g) ? Math.max(0, Math.min(1, (g.v - CAVE.quiet) / 120)) : 0);
 function stepCave(g: Game, dt: number, last: number, pushing: boolean) {
@@ -652,6 +707,7 @@ export function createGame(): Game {
 		stopKind: '',
 		landing: -1,
 		sleepers: { bat: { mood: 'asleep', at: -9 }, eagle: { mood: 'asleep', at: -9 } },
+		hive: { mood: 'calm', at: -9, stir: 0 },
 		carved: false,
 		lingered: 0,
 		rings: RINGS.map(() => 0),
@@ -673,6 +729,8 @@ export function createGame(): Game {
 		low: false,
 		soaring: false,
 		cavern: false,
+		woodsPick: false,
+		woods: false,
 		lake: false,
 		surfTo: 0,
 		reach: 120,
@@ -718,6 +776,13 @@ export function chooseTrail(g: Game) {
 /** L'entrée de la grotte approche : elle peut être choisie, comme une galerie. */
 export const canDive = (g: Game) =>
 	g.alp && g.phase === 'ride' && g.x - ALP.x > ALP.fork - 1000 && g.x - ALP.x < ALP.fork;
+/** Le départ du sentier du sous-bois approche. */
+export const canWoods = (g: Game) =>
+	g.alp &&
+	g.phase === 'ride' &&
+	!g.woods &&
+	g.x - ALP.x > WOODS.from - WOODS.near &&
+	g.x - ALP.x < WOODS.from;
 /** Galerie que « Descendre » viserait, ou 0. */
 /** Un chemin choisi l'est pour de bon : en revenant, les autres galeries restent fermées. */
 const chosen = (g: Game, c: Crossing) => c.paths.some((p) => g.places.includes(p.place));
@@ -747,6 +812,10 @@ export function choose(g: Game, path?: PathIndex) {
 	}
 	if (canDive(g)) {
 		g.dive = !g.dive;
+		return;
+	}
+	if (canWoods(g)) {
+		g.woodsPick = !g.woodsPick;
 		return;
 	}
 	if (g.pick && path === undefined) g.pick = 0;
@@ -1109,6 +1178,13 @@ function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lif
 function stepAlp(g: Game, last: number, dt: number) {
 	const u = g.x - ALP.x,
 		at = (mark: number) => last - ALP.x < mark && u >= mark;
+	if (at(WOODS.from - WOODS.near)) g.events.push({ type: 'woods' });
+	if (at(WOODS.from)) {
+		g.woods = g.woodsPick;
+		g.woodsPick = false;
+	}
+	if (at(WOODS.to)) g.woods = false;
+	stepHive(g, dt, u, last - ALP.x);
 	// Le tremplin envoie en l'air : un vrai vol, lent à retomber, qui se pose loin sur la piste haute.
 	if (!g.cavern && !g.soaring && at(ALP.lip)) {
 		g.soaring = true;
@@ -1207,6 +1283,12 @@ export function step(
 	}
 	const backward = reversing && reversible(g);
 	if (backward) braking = pushing = false;
+	// Poursuivi par les abeilles, on pédale à fond : impossible de freiner. Pas d'élan en plus : dans la
+	// montée, la fuite ne doit pas valoir mieux que le passage au pas.
+	if (chased(g)) {
+		braking = false;
+		pushing = true;
+	}
 	const last = g.x,
 		heading = g.v < 0,
 		before = Math.max(g.alp ? 0 : g.x, g.reach),
