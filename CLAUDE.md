@@ -56,6 +56,7 @@ Astro (site statique multipage), îles Svelte 5 (runes), TypeScript, CSS avec pr
 | `src/lib/components/HeroScene.svelte` | Île du paysage jour/nuit derrière le hero (règles dans `DESIGN.md`, « Scène d’accueil ») ; couleurs `--scene-*` dans `tokens.css` |
 | `src/pages/balade.astro`, `src/lib/components/Balade.svelte` | Jeu « La balade » (`/balade`), lié depuis le pied de page : page plein écran (`immersive` de `BaseLayout`), île, commandes et dialogues |
 | `src/lib/balade/` | `rules.ts` (règles, sans DOM), `draw.ts` (dessin canvas, ne modifie pas l’état), `stages.ts` (« À mon rythme », par étapes), `tap-mode.ts` (choix « Appuyer sans maintenir » en `localStorage`, clé `balade-appui`) |
+| `src/dev/balade-editeur.astro`, `src/dev/BaladeEditor.svelte` | Éditeur de croquis du jeu (`/balade/editeur`), servi par `npm run dev` seulement (intégration de `astro.config.ts`) : dessiner une idée sur le parcours, en coupe ou dans le décor du jeu |
 | `src/lib/desktop.ts` | Condition du mode ordinateur (`desktopQuery`) : `64rem` et pointeur précis, répétée dans les media queries. Les grilles de contenu gardent leurs seuils de largeur (`40rem`, `64rem`) |
 | `src/lib/hill.ts` | Courbe du sol de l’accueil, partagée par `HeroScene`, `CareerRoute` et `contact-bubble.ts` |
 | `src/lib/data/skills.ts`, `tech-icons.ts` | Compétences (`TechId`) et logos de `src/lib/assets/tech/` |

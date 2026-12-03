@@ -1,0 +1,25 @@
+---
+// Outil de développement, servi par `npm run dev` seulement (voir `astro.config.ts`).
+import BaladeEditor from './BaladeEditor.svelte';
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+	title="Croquis de la balade"
+	description="Outil de développement : dessiner une idée sur le parcours du jeu."
+	immersive
+>
+	<h1 class="title">Croquis de la balade</h1>
+	<BaladeEditor client:only="svelte" />
+</BaseLayout>
+
+<style>
+	.title {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+</style>
