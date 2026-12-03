@@ -150,8 +150,23 @@ const wheelbase: Record<VehicleId, number> = {
 	bear: 110
 };
 
-/** Amorce d'une galerie, seule partie visible du dehors ; elle se fond dans la terre à partir de `fade`. */
-const MOUTH = { length: 300, fade: 0.55 };
+/** Profondeur où une galerie se couvre : la voûte commence là, assez haut pour passer dessous. */
+const COVER = 80;
+/** Seuil de la voûte, compté depuis le début de la galerie ; le même avant la sortie, par symétrie. */
+const LINTEL = ([0, 1, 2] as const).map((k) => {
+	let l = shapes[k].from;
+	while (k && l < shapes[k].to && depthAt(k, l) < COVER) l += 2;
+	return l - shapes[k].from;
+});
+/** Amorce d'une galerie, seule partie visible du dehors : la rampe, puis le tunnel qui s'enfonce dans le noir. */
+const mouthLength = (k: PathIndex) => LINTEL[k] + 160;
+/** Relief lent et irrégulier, de 0 à 1 : hauteur de voûte, épaisseur de roche. */
+const rough = (x: number) => 0.5 + 0.5 * Math.sin(x / 37) * Math.sin(x / 91 + 1);
+/** Hasard fixe, de 0 à 1, pour placer pierres et cailloux toujours au même endroit. */
+const hash = (n: number) => {
+	const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+	return v - Math.floor(v);
+};
 
 /** Enfoncement dans la neige : un pneu large porte mieux qu'un pneu fin ; les skis glissent dessus. */
 const sinks: Partial<Record<VehicleId, number>> = { vtt: 4, route: 7, scoot: 5 };
@@ -970,6 +985,430 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		draw();
 		ctx.restore();
 	}
+	/**
+	 * Bord d'une voûte, vu de profil : pour une grotte, de la roche qui pend sous la route, sans descendre
+	 * plus bas que la tête d'un cycliste ; pour la conduite, le bout de la buse, perpendiculaire à la pente.
+	 * `side` vaut 1 à l'entrée, -1 à la sortie.
+	 */
+	function portal(c: Crossing, k: PathIndex, x: number, side: number, dusk: number) {
+		if (c.paths[k].place === 'Grande conduite') {
+			const y = pathY(c, k, x),
+				a = Math.atan2(pathY(c, k, x + 5) - pathY(c, k, x - 5), 10),
+				up: Point = [Math.sin(a), -Math.cos(a)],
+				h = y - Math.max(y - 79, groundY(x) + 6) + 4;
+			line(
+				[
+					[x, y],
+					[x + up[0] * h, y + up[1] * h]
+				],
+				9,
+				mix('#c8c4bd', '#353a44', dusk)
+			);
+			line(
+				[
+					[x + 5 * side, y],
+					[x + 5 * side + up[0] * h, y + up[1] * h]
+				],
+				2,
+				mix('#8f8b86', '#14161b', dusk)
+			);
+			return;
+		}
+		if (c.paths[k].place === 'Vieux tunnel') {
+			// Tête du tunnel : un pilier de briques claires, de la voûte au sol.
+			const y = pathY(c, k, x),
+				top = Math.max(y - 79, groundY(x) + 6) - 4,
+				face = mix('#b98a72', '#33272a', dusk),
+				joint = mix('#6e4a3e', '#120d0e', dusk);
+			ctx.fillStyle = face;
+			ctx.fillRect(x - 5, top, 10, y - top);
+			for (let r = top + 9, i = 0; r < y; r += 9, i += 1)
+				line(
+					[
+						[x - 5, r],
+						[x + 5, r]
+					],
+					1.2,
+					joint
+				);
+			return;
+		}
+		const rock = mix('#9b8a80', '#1b1e26', dusk),
+			top: Point[] = [],
+			edge: Point[] = [];
+		for (let d = -20; d <= 30; d += 5) {
+			const px = x + d * side,
+				ground = groundY(px),
+				jag = 3 + 15 * Math.exp(-(((d - 6) / 14) ** 2)) * (0.6 + 0.8 * hash(px * 0.31 + k));
+			top.push([px, ground - 1]);
+			edge.push([px, ground + Math.max(2, Math.min(jag, pathY(c, k, px) - 66 - ground))]);
+		}
+		poly([...top, ...edge.reverse()], rock);
+	}
+	/**
+	 * Intérieur de la conduite : un tuyau de béton, clair au milieu et sombre en haut et en bas comme une
+	 * paroi ronde, avec ses joints boulonnés et un filet d'eau qui coule au fond.
+	 */
+	function conduit(c: Crossing, k: PathIndex, vault: Point[], ceiling: (x: number) => number, dusk: number) {
+		if (vault.length < 2) return;
+		const band = (a: number, b: number, color: string) =>
+				poly(
+					[
+						...vault.map(([x, y]): Point => [x, ceiling(x) + (y - ceiling(x)) * a]),
+						...vault.map(([x, y]): Point => [x, ceiling(x) + (y - ceiling(x)) * b]).reverse()
+					],
+					color
+				),
+			dim = (a: number) => mix('#6f6b66', '#06070a', dusk).replace(')', ` / ${a})`),
+			glow = `rgb(255 255 255 / ${0.22 * (1 - dusk)})`;
+		band(0, 0.2, dim(0.28));
+		band(0.2, 0.32, dim(0.12));
+		band(0.42, 0.62, glow);
+		band(0.84, 1, dim(0.22));
+		// Joints entre deux éléments : un anneau un peu bombé, boulonné en haut et en bas.
+		const joint = mix('#8f8b86', '#14161b', dusk),
+			bolt = mix('#6d6964', '#0c0d10', dusk),
+			[first] = vault[0],
+			[last] = vault[vault.length - 1];
+		for (let x = first + 30; x < last - 10; x += 66) {
+			const y = pathY(c, k, x),
+				top = ceiling(x);
+			line(
+				[
+					[x, top],
+					[x + 4, (top + y) / 2],
+					[x, y]
+				],
+				3,
+				joint
+			);
+			disc(x + 7, top + 8, 1.8, bolt);
+			disc(x + 7, y - 8, 1.8, bolt);
+		}
+		// Le filet d'eau, et ses reflets qui descendent le courant.
+		const t = reduced ? 0 : game.t,
+			water = mix('#5fb3d6', '#1d4a63', dusk);
+		line(
+			vault.map(([x, y]): Point => [x, y - 2]),
+			4,
+			water
+		);
+		ctx.globalAlpha *= 0.8;
+		for (let x = first + ((t * 60) % 48); x < last; x += 48)
+			line(
+				[
+					[x, pathY(c, k, x) - 3],
+					[x + 9, pathY(c, k, x + 9) - 3]
+				],
+				1.5,
+				mix('#eef8fb', '#9ab4c4', dusk)
+			);
+		ctx.globalAlpha /= 0.8;
+	}
+	/**
+	 * Village troglodyte : des maisons creusées dans la paroi, façade taillée, porte en bois et fenêtre
+	 * éclairée ; des lanternes pendent de la voûte entre elles.
+	 */
+	function village(c: Crossing, k: PathIndex, vault: Point[], ceiling: (x: number) => number, dusk: number) {
+		if (vault.length < 2) return;
+		const [first] = vault[0],
+			[last] = vault[vault.length - 1],
+			stone = mix('#b8a698', '#2c2e35', dusk),
+			groove = mix('#8c7a6e', '#17181d', dusk),
+			wood = mix('#7a5240', '#1d1614', dusk),
+			light = mix('#f6cf7a', '#ffc35c', dusk),
+			frame = mix('#6b5250', '#120f10', dusk),
+			glow = (x: number, y: number, r: number) => {
+				ctx.save();
+				ctx.globalAlpha *= 0.18 + 0.3 * dusk;
+				disc(x, y, r, '#ffd27a');
+				ctx.restore();
+			};
+		const houses = [];
+		for (let x = first + 40; x < last - 40; x += 150) houses.push(x);
+		for (const x of houses) {
+			const y = pathY(c, k, x),
+				top = Math.max(y - 64, ceiling(x) + 8);
+			// Façade taillée dans la roche, au sommet arrondi.
+			ctx.beginPath();
+			ctx.moveTo(x - 38, y);
+			ctx.lineTo(x - 38, top + 14);
+			ctx.quadraticCurveTo(x - 38, top, x - 24, top);
+			ctx.lineTo(x + 24, top);
+			ctx.quadraticCurveTo(x + 38, top, x + 38, top + 14);
+			ctx.lineTo(x + 38, y);
+			ctx.closePath();
+			ctx.fillStyle = stone;
+			ctx.fill();
+			ctx.lineWidth = 2;
+			ctx.strokeStyle = groove;
+			ctx.stroke();
+			// Porte cintrée, avec sa marche.
+			ctx.beginPath();
+			ctx.moveTo(x - 26, y);
+			ctx.lineTo(x - 26, y - 30);
+			ctx.arc(x - 16, y - 30, 10, Math.PI, 2 * Math.PI);
+			ctx.lineTo(x - 6, y);
+			ctx.closePath();
+			ctx.fillStyle = wood;
+			ctx.fill();
+			disc(x - 10, y - 18, 1.6, light);
+			ctx.fillStyle = groove;
+			ctx.fillRect(x - 29, y - 3, 26, 3);
+			// Fenêtre éclairée, à croisillon.
+			const wy = Math.max(y - 46, top + 6);
+			glow(x + 15, wy + 9, 22);
+			ctx.fillStyle = light;
+			ctx.fillRect(x + 5, wy, 20, 18);
+			line(
+				[
+					[x + 15, wy],
+					[x + 15, wy + 18]
+				],
+				2,
+				frame
+			);
+			line(
+				[
+					[x + 5, wy + 9],
+					[x + 25, wy + 9]
+				],
+				2,
+				frame
+			);
+			ctx.lineWidth = 2;
+			ctx.strokeStyle = frame;
+			ctx.strokeRect(x + 5, wy, 20, 18);
+		}
+		// Lanternes entre les maisons, suspendues à la voûte.
+		for (let i = 0; i < houses.length - 1; i += 1) {
+			const x = (houses[i] + houses[i + 1]) / 2,
+				top = ceiling(x),
+				hang = top + 18;
+			line(
+				[
+					[x, top],
+					[x, hang]
+				],
+				1.5,
+				frame
+			);
+			glow(x, hang + 6, 16);
+			ctx.fillStyle = frame;
+			ctx.fillRect(x - 4, hang, 8, 11);
+			ctx.fillStyle = light;
+			ctx.fillRect(x - 2.5, hang + 2, 5, 7);
+		}
+	}
+	/**
+	 * Vieux tunnel : murs de briques noircis de suie vers la voûte, une voie ferrée abandonnée au sol et de
+	 * vieilles lampes qui éclairent à peine. `points` suit le sol, rampe comprise : on voit les murs du dehors.
+	 */
+	function masonry(c: Crossing, k: PathIndex, points: Point[], ceiling: (x: number) => number, dusk: number) {
+		if (points.length < 2) return;
+		const joint = mix('#6e4a3e', '#120d0e', dusk),
+			[first] = points[0],
+			[last] = points[points.length - 1],
+			top = (x: number) => Math.max(ceiling(x), groundY(x) + 2);
+		// Rangs de briques, parallèles au sol ; joints verticaux décalés d'un rang à l'autre.
+		ctx.save();
+		ctx.globalAlpha *= 0.55;
+		for (let row = 1; row < 9; row += 1) {
+			const course: Point[] = [];
+			for (const [x, y] of points) if (y - row * 9 > top(x)) course.push([x, y - row * 9]);
+			if (course.length > 1) line(course, 1.2, joint);
+			for (let x = first + (row % 2) * 9; x < last; x += 18) {
+				const y = pathY(c, k, x) - row * 9;
+				if (y - 9 > top(x)) line([[x, y], [x, y + 9]], 1.2, joint);
+			}
+		}
+		ctx.restore();
+		// Suie sous la voûte.
+		const soot = (a: number) => mix('#3a2a26', '#050405', dusk).replace(')', ` / ${a})`);
+		for (const deep of [24, 12])
+			poly(
+				[
+					...points.map(([x]): Point => [x, top(x)]),
+					...points.map(([x]): Point => [x, Math.min(pathY(c, k, x), top(x) + deep)]).reverse()
+				],
+				soot(0.2)
+			);
+		// La voie : traverses de bois, puis le rail.
+		const sleeper = mix('#5a4034', '#120e0d', dusk),
+			rail = mix('#7d8a94', '#3a4450', dusk);
+		for (let x = first + 6; x < last; x += 15) {
+			const y = pathY(c, k, x);
+			ctx.fillStyle = sleeper;
+			ctx.fillRect(x - 4, y - 4, 8, 4);
+		}
+		line(
+			points.map(([x, y]): Point => [x, y - 5]),
+			2.5,
+			rail
+		);
+		// Vieilles lampes au mur, à la lumière faible.
+		for (let x = first + 90; x < last - 60; x += 170) {
+			const y = Math.max(pathY(c, k, x) - 58, top(x) + 10);
+			ctx.save();
+			ctx.globalAlpha *= 0.16 + 0.24 * dusk;
+			disc(x, y, 26, '#ffcf7a');
+			ctx.restore();
+			ctx.fillStyle = joint;
+			ctx.fillRect(x - 5, y - 6, 10, 3);
+			disc(x, y + 2, 4, mix('#f3d58a', '#ffcf6a', dusk));
+		}
+	}
+	/**
+	 * Racines géantes : elles traversent la voûte et descendent le long de la paroi, épaisses en haut,
+	 * effilées en bas ; les plus longues touchent le sol et s'y étalent, les autres pendent avec leur chevelu.
+	 */
+	function roots(c: Crossing, k: PathIndex, vault: Point[], ceiling: (x: number) => number, dusk: number) {
+		if (vault.length < 2) return;
+		const [first] = vault[0],
+			[last] = vault[vault.length - 1],
+			bark = mix('#7a5a44', '#1c1513', dusk),
+			light = mix('#9c7a5e', '#2c221e', dusk);
+		// Une grosse racine court sous la voûte, d'un bout à l'autre.
+		const crown = vault.map(([x]): Point => [x, ceiling(x) + 2 + 4 * Math.sin(x / 47)]);
+		line(crown, 11, bark);
+		line(
+			crown.map(([x, y]): Point => [x, y - 3]),
+			2,
+			light
+		);
+		for (let x = first + 18, i = 0; x < last - 10; x += 52 + 30 * hash(x * 0.17), i += 1) {
+			const top = ceiling(x) - 6,
+				floor = pathY(c, k, x),
+				reach = hash(x * 0.41) > 0.35 ? 1 : 0.45 + 0.3 * hash(x * 0.23),
+				sway = (hash(x * 0.71) - 0.5) * 40,
+				thick = 13 + 9 * hash(x * 0.53),
+				spine: Point[] = [];
+			for (let t = 0; t <= 1.001; t += 0.1)
+				spine.push([x + sway * Math.sin(t * 2.6) + 4 * Math.sin(t * 9 + i), top + (floor - top) * reach * t]);
+			// Contour effilé autour de l'axe.
+			const sideA: Point[] = [],
+				sideB: Point[] = [];
+			spine.forEach(([px, py], j) => {
+				const [nx, ny] = spine[Math.min(j + 1, spine.length - 1)],
+					[bx, by] = spine[Math.max(j - 1, 0)],
+					len = Math.hypot(nx - bx, ny - by) || 1,
+					half = (thick * (1 - 0.7 * (j / (spine.length - 1)))) / 2,
+					ox = (-(ny - by) / len) * half,
+					oy = ((nx - bx) / len) * half;
+				sideA.push([px + ox, py + oy]);
+				sideB.push([px - ox, py - oy]);
+			});
+			poly([...sideA, ...sideB.reverse()], bark);
+			line(sideA, 1.5, light);
+			const [ex, ey] = spine[spine.length - 1];
+			if (reach === 1)
+				// Au sol, la racine s'étale.
+				for (const d of [-1, 1])
+					line(
+						[
+							[ex, ey],
+							[ex + d * 10, ey - 1],
+							[ex + d * 18, ey]
+						],
+						2.5,
+						bark
+					);
+			else
+				// Chevelu au bout d'une racine qui pend.
+				for (const d of [-5, 0, 5])
+					line(
+						[
+							[ex, ey],
+							[ex + d, ey + 7],
+							[ex + d * 1.4, ey + 13]
+						],
+						1,
+						bark
+					);
+			// Une radicelle qui part de côté.
+			const [rx, ry] = spine[3];
+			line(
+				[
+					[rx, ry],
+					[rx + (sway > 0 ? -1 : 1) * 12, ry + 9],
+					[rx + (sway > 0 ? -1 : 1) * 16, ry + 20]
+				],
+				2,
+				bark
+			);
+		}
+	}
+	/**
+	 * Rivière souterraine : l'eau coule au fond, ses reflets dansent sur la paroi sous la voûte, et des gouttes
+	 * tombent du plafond en faisant des ronds.
+	 */
+	function stream(c: Crossing, k: PathIndex, vault: Point[], ceiling: (x: number) => number, dusk: number) {
+		const from = c.x + 690,
+			to = c.x + 1290,
+			t = reduced ? 0 : game.t,
+			water = mix('#3fa7d6', '#174a68', dusk),
+			pale = mix('#9fd9ee', '#4f8fae', dusk),
+			surface: Point[] = [],
+			bed: Point[] = [];
+		for (let x = from; x <= to; x += 10) {
+			const y = pathY(c, k, x),
+				// Plus profonde au milieu, l'eau s'amincit aux deux bouts.
+				deep = 4 + 9 * smooth((x - from) / 80) * smooth((to - x) / 80);
+			surface.push([x, y - deep + Math.sin(x / 23 - t * 3) * 1.2]);
+			bed.push([x, y]);
+		}
+		ctx.save();
+		ctx.globalAlpha *= 0.85;
+		poly([...surface, ...bed.reverse()], water);
+		ctx.restore();
+		line(surface, 2, pale);
+		// Courant : de petits traits clairs qui filent vers la droite.
+		for (let x = from + ((t * 55) % 40); x < to - 20; x += 40) {
+			const y = pathY(c, k, x) - 5;
+			line(
+				[
+					[x, y],
+					[x + 12, y]
+				],
+				1.5,
+				pale
+			);
+		}
+		if (vault.length < 2) return;
+		// Reflets de l'eau sur la paroi : des ondes claires qui bougent sous la voûte.
+		ctx.save();
+		ctx.globalAlpha *= 0.25 * (1 - 0.5 * dusk);
+		for (let row = 0; row < 3; row += 1) {
+			const wave: Point[] = vault.map(([x]): Point => [
+				x,
+				ceiling(x) + 14 + row * 10 + Math.sin(x / 19 + t * (1.4 + row * 0.5) + row) * 3
+			]);
+			line(wave, 2, '#e8f8ff');
+		}
+		ctx.restore();
+		// Gouttes qui tombent du plafond, et leurs ronds dans l'eau.
+		const [first] = vault[0],
+			[last] = vault[vault.length - 1];
+		for (let i = 0; i < 4; i += 1) {
+			const x = first + ((i + 0.5) / 4) * (last - first) + 20 * hash(i + c.x),
+				top = ceiling(x) + 6,
+				y = pathY(c, k, x) - 8,
+				cycle = (t * 0.6 + hash(i * 3.1)) % 1,
+				fall = cycle / 0.6;
+			if (fall < 1) disc(x, top + (y - top) * fall * fall, 1.8, pale);
+			else {
+				const ring = (cycle - 0.6) / 0.4;
+				ctx.save();
+				ctx.globalAlpha *= 1 - ring;
+				ctx.beginPath();
+				ctx.ellipse(x, y, 3 + ring * 14, 1 + ring * 2.5, 0, 0, 7);
+				ctx.lineWidth = 1.2;
+				ctx.strokeStyle = pale;
+				ctx.stroke();
+				ctx.restore();
+			}
+		}
+	}
 	function decor(c: Crossing, k: PathIndex) {
 		const p = c.paths[k];
 		const each = (from: number, to: number, gap: number, draw: (l: number) => void) => {
@@ -993,35 +1432,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					col.tree
 				);
 				ctx.globalAlpha = 1;
-			});
-		if (p.place === 'Rivière souterraine') {
-			const o: Point[] = [];
-			for (let l = 690; l < 1290; l += 15) o.push([c.x + l, pathY(c, k, c.x + l) - 1]);
-			line(o, 8, '#3fa7d6');
-		}
-		if (p.place === 'Grande conduite')
-			each(420, 1540, 70, () =>
-				line(
-					[
-						[0, 0],
-						[0, -74]
-					],
-					3,
-					'#7d8a94'
-				)
-			);
-		if (p.place === 'Village troglodyte')
-			each(730, 1270, 72, () => {
-				ctx.fillStyle = '#f2b45a';
-				ctx.fillRect(-9, -54, 18, 22);
-				line(
-					[
-						[0, -54],
-						[0, -32]
-					],
-					2,
-					'#6b5250'
-				);
 			});
 		if (p.place === 'Grotte claire') stalactites(c);
 	}
@@ -1236,18 +1646,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				);
 			line(deck, 6, '#a8743c');
 		}
-		if (p.place === 'Racines géantes')
-			each(720, 1300, 60, (l) =>
-				line(
-					[
-						[0, -78],
-						[12, -52],
-						[4 + (l % 3) * 4, -26]
-					],
-					6,
-					'#6b5250'
-				)
-			);
 		if (p.place === 'Lac de cristal')
 			// Des cristaux, pas des pointes : une facette claire qui accroche la lumière, un petit frère penché.
 			each(440, 1520, 64, (l) => {
@@ -1279,14 +1677,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					],
 					'#d6f1fb'
 				);
-			});
-		if (p.place === 'Vieux tunnel')
-			each(720, 1300, 66, () => {
-				ctx.beginPath();
-				ctx.arc(0, -40, 34, Math.PI, 0);
-				ctx.lineWidth = 4;
-				ctx.strokeStyle = '#8a6a58';
-				ctx.stroke();
 			});
 		if (p.place === 'Sous-bois de fougères')
 			each(440, 1520, 46, (l) => {
@@ -1479,24 +1869,143 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				opened.set(place, shown);
 				const cave = chosen ? mix(day.cave, night.cave, dusk * 0.7) : col.cave,
 					edge = chosen ? '#f2b45a' : col.road,
-					roof = (points: Point[]) => [...points, ...points.map(([x, y]): Point => [x, y - 79]).reverse()];
+					shade = mix('#4a3b38', '#030407', dusk),
+					rock = mix('#9b8a80', '#1b1e26', dusk),
+					lin = LINTEL[k],
+					// Voûte : ouverte sur la rampe, puis rocheuse, toujours sous la route. La conduite est un
+					// tuyau de béton : voûte lisse, sans roche.
+					flat = c.paths[k].place === 'Grotte claire',
+					pipe = c.paths[k].place === 'Grande conduite',
+					// Le Vieux tunnel est maçonné : voûte lisse, murs de briques.
+					brick = c.paths[k].place === 'Vieux tunnel',
+					built = pipe || brick,
+					wall = pipe ? mix('#b9b6b0', '#2a2e36', dusk) : brick ? mix('#9c6b58', '#241b1d', dusk) : cave,
+					covered = (x: number) => x - c.x >= s.from + lin && x - c.x <= s.to - lin,
+					ceiling = (x: number) =>
+						covered(x)
+							? Math.max(pathY(c, k, x) - 79 - (flat || built ? 0 : 10 * rough(x)), groundY(x) + 6)
+							: pathY(c, k, x) - 200,
+					hollow = (points: Point[]) => [...points, ...points.map(([x]): Point => [x, ceiling(x)]).reverse()],
+					lip = (points: Point[]) => {
+						const top = points.filter(([x]) => covered(x));
+						if (top.length < 2) return [];
+						return [
+							...top.map(([x]): Point => [x, ceiling(x)]),
+							...top.map(([x]): Point => [x, ceiling(x) + 4 + 6 * rough(x * 1.7 + 40)]).reverse()
+						];
+					};
 				if (shown < 1) {
-					const mouth = floor.slice(0, MOUTH.length / 10 + 1),
-						into = (color: string) => {
-							const g = ctx.createLinearGradient(floor[0][0], 0, floor[0][0] + MOUTH.length, 0);
-							g.addColorStop(MOUTH.fade, color);
-							g.addColorStop(1, col.ground);
+					// Du dehors : la rampe, puis le tunnel qui suit la pente et s'enfonce dans le noir.
+					const len = mouthLength(k),
+						mouth = floor.slice(0, len / 10 + 1),
+						tunnel = floor.slice(lin / 10, len / 10 + 1),
+						x0 = c.x + s.from + lin,
+						along = (stops: [number, string][]) => {
+							const g = ctx.createLinearGradient(x0, 0, x0 + len - lin, 0);
+							for (const [at, color] of stops) g.addColorStop(at, color);
 							return g;
-						};
-					poly(roof(mouth), into(cave));
-					line(mouth, chosen ? 5 : 2.5, into(edge));
+						},
+						night = (a: number) => shade.replace(')', ` / ${a})`),
+						earth = (a: number) => col.ground.replace(')', ` / ${a})`);
+					poly(hollow(mouth), wall);
+					if (pipe) conduit(c, k, tunnel, ceiling, dusk);
+					else if (brick) masonry(c, k, mouth, ceiling, dusk);
+					else {
+						const roof = lip(tunnel);
+						if (roof.length) poly(roof, rock);
+					}
+					line(mouth, chosen ? 5 : 2.5, edge);
+					poly(
+						hollow(tunnel),
+						along([
+							[0, night(0.45)],
+							[0.3, night(0.92)],
+							[1, night(0.96)]
+						])
+					);
+					poly(
+						hollow(tunnel),
+						along([
+							[0.4, earth(0)],
+							[0.75, earth(0.6)],
+							[1, earth(1)]
+						])
+					);
+					portal(c, k, x0, 1, dusk);
 				}
 				if (shown > 0) {
 					ctx.globalAlpha = shown;
-					poly(roof(floor), cave);
+					poly(hollow(floor), wall);
+					// Plus sombre loin des deux entrées.
+					const dark = ctx.createLinearGradient(c.x + s.from, 0, c.x + s.to, 0),
+						span = s.to - s.from,
+						veil = (a: number) => shade.replace(')', ` / ${a})`);
+					dark.addColorStop(0, veil(0));
+					dark.addColorStop(lin / span, veil(0));
+					dark.addColorStop(0.5, veil(0.3));
+					dark.addColorStop(1 - lin / span, veil(0));
+					dark.addColorStop(1, veil(0));
+					poly(hollow(floor), dark);
+					// Ombre sous la voûte, puis son bord de roche, avec de petites pointes.
+					const vault = floor.filter(([x]) => covered(x));
+					if (pipe) conduit(c, k, vault, ceiling, dusk);
+					else if (brick) masonry(c, k, floor, ceiling, dusk);
+					else if (c.paths[k].place === 'Village troglodyte') village(c, k, vault, ceiling, dusk);
+					else if (c.paths[k].place === 'Racines géantes') roots(c, k, vault, ceiling, dusk);
+					else if (c.paths[k].place === 'Rivière souterraine') stream(c, k, vault, ceiling, dusk);
+					if (!built && vault.length > 1)
+						for (const deep of [26, 12])
+							poly(
+								[
+									...vault.map(([x]): Point => [x, ceiling(x)]),
+									...vault.map(([x]): Point => [x, ceiling(x) + deep]).reverse()
+								],
+								veil(0.14)
+							);
+					const roof = built ? [] : lip(floor);
+					if (roof.length) poly(roof, rock);
+					for (const [x] of vault) {
+						const n = hash(x * 0.13);
+						if (flat || built || n < 0.72) continue;
+						const y = ceiling(x) + 6;
+						poly(
+							[
+								[x - 4, y],
+								[x + 4, y],
+								[x, y + 6 + 10 * hash(x * 0.29)]
+							],
+							rock
+						);
+					}
+					// Pierres sur la paroi du fond, cailloux au sol.
+					const bare = !built && c.paths[k].place !== 'Village troglodyte';
+					for (let l = s.from + 20; bare && l < s.to - 20; l += 23) {
+						const x = c.x + l,
+							y = pathY(c, k, x),
+							n = hash(l + k * 7.3);
+						if (n < 0.22) {
+							const r = 6 + 7 * hash(l + 0.4),
+								at = Math.min(y - 16 - 38 * hash(l + 0.8), y - 10);
+							if (at - r < ceiling(x) + 8) continue;
+							ctx.globalAlpha = shown * 0.35;
+							ctx.beginPath();
+							ctx.ellipse(x, at, r * 1.3, r, 0, 0, 7);
+							ctx.fillStyle = rock;
+							ctx.fill();
+							ctx.globalAlpha = shown;
+						} else if (n > 0.7) {
+							const r = 2.5 + 2.5 * hash(l + 0.6);
+							ctx.beginPath();
+							ctx.ellipse(x, y - 1, r * 1.4, r, 0, Math.PI, 2 * Math.PI);
+							ctx.fillStyle = rock;
+							ctx.fill();
+						}
+					}
 					decor(c, k);
 					decorLate(c, k);
 					line(floor, chosen ? 5 : 2.5, edge);
+					portal(c, k, c.x + s.from + lin, 1, dusk);
+					portal(c, k, c.x + s.to - lin, -1, dusk);
 					ctx.globalAlpha = 1;
 				}
 			})
@@ -3527,7 +4036,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			let best: PathIndex | undefined,
 				distance = 52;
 			for (const path of [1, 2] as const) {
-				if (local < shapes[path].from || local > shapes[path].from + MOUTH.length || depthAt(path, local) < 18) continue;
+				if (local < shapes[path].from || local > shapes[path].from + mouthLength(path) || depthAt(path, local) < 18)
+					continue;
 				const gap = Math.abs(y - (pathY(c, path, x) - 38));
 				if (gap < distance) {
 					distance = gap;
