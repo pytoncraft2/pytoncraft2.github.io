@@ -118,7 +118,7 @@ export function followSign(walk: Walk, cavern: boolean): Walk {
 		...walk,
 		climbed: true,
 		places: [...walk.places, bonusPlaces[cavern ? 1 : 0]],
-		story: `Le sentier grimpe, raide : la prairie, la forêt, la roche, puis la neige. Au sommet, une grande tyrolienne file d’une montagne à l’autre. ${way}. La neige s’arrête, et l’on retrouve la plaine.`
+		story: `Le sentier grimpe, raide : la prairie, puis la forêt, où un sentier plus bas passe sous un arbre et sa ruche. Puis la roche, et la neige. Au sommet, une grande tyrolienne file d’une montagne à l’autre. ${way}. La neige s’arrête, et l’on retrouve la plaine.`
 	};
 }
 

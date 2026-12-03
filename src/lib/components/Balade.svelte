@@ -9,6 +9,7 @@
 		beat,
 		canClimb,
 		canDive,
+		canWoods,
 		choose,
 		chooseTrail,
 		createGame,
@@ -194,8 +195,9 @@
 		flying = game.phase === 'flight';
 		gliding = flying && game.vehicle === 'glider';
 		climbing = canClimb(game);
-		const diving = canDive(game);
-		picked = game.pick > 0 || game.dive || (climbing && game.climb);
+		const diving = canDive(game),
+			wooded = canWoods(game);
+		picked = game.pick > 0 || game.dive || game.woodsPick || (climbing && game.climb);
 		pressed = { brake: braking, push: pushing, lift: active('lift') };
 		const next = nextPath(game);
 		const target = next ? crossings[game.index].paths[next] : undefined;
@@ -212,6 +214,10 @@
 				? game.dive
 					? '↓ Annuler'
 					: '↓ Grotte'
+			: wooded
+				? game.woodsPick
+					? '↓ Annuler'
+					: '↓ Sous-bois'
 			: game.pick
 				? '↓ Annuler'
 				: target
@@ -273,6 +279,9 @@
 			case 'grotto':
 				say(touch ? 'Une grotte : toucher « Grotte » pour descendre' : 'Une grotte : ↓ pour descendre');
 				break;
+			case 'woods':
+				say(touch ? 'Un sentier dans le sous-bois : toucher « Sous-bois »' : 'Un sentier dans le sous-bois : ↓ pour le prendre');
+				break;
 			case 'sign':
 				say(SIGN.text, true);
 				break;
@@ -302,6 +311,14 @@
 				break;
 			case 'flee':
 				notice = event.who === 'bat' ? 'Effrayée, la chauve-souris s’enfuit.' : 'Effrayé, l’aigle s’enfuit.';
+				break;
+			case 'hive':
+				notice =
+					event.mood === 'wary'
+						? 'Une ruche pend au-dessus du sentier : les abeilles vous ont remarqué. Aller doucement les garde calmes.'
+						: event.mood === 'angry'
+							? 'Les abeilles attaquent ! On fuit à toute allure.'
+							: 'Au pas sous la ruche : les abeilles vous saluent.';
 				break;
 			case 'carved':
 				notice = 'Des mots sont gravés dans la glace : « Là où tout commence, quelque chose dort. »';
@@ -363,7 +380,7 @@
 
 	type SimpleEvent = Exclude<
 		GameEvent['type'],
-		'place' | 'sign' | 'cave' | 'bong' | 'dash' | 'ring' | 'carved' | 'stir' | 'befriend' | 'flee' | 'glide' | 'fork' | 'grotto' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
+		'place' | 'sign' | 'cave' | 'bong' | 'dash' | 'ring' | 'carved' | 'hive' | 'stir' | 'befriend' | 'flee' | 'glide' | 'fork' | 'grotto' | 'woods' | 'grove' | 'stylish' | 'careful' | 'mishap' | 'end'
 	>;
 	const messages: Record<SimpleEvent, string> = {
 		kite: 'Cerf-volant ! Il s’ouvre vent dans le dos, avec →',
@@ -584,6 +601,7 @@
 		const path = renderer?.galleryAt(event.offsetX, event.offsetY);
 		if (path) choose(game, path);
 		else if (canDive(game) && renderer?.grottoAt(event.offsetX, event.offsetY)) choose(game);
+		else if (canWoods(game) && renderer?.woodsAt(event.offsetX, event.offsetY)) choose(game);
 		else if (renderer?.trailAt(event.offsetX, event.offsetY)) chooseTrail(game);
 	}
 
