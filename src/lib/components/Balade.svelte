@@ -74,8 +74,6 @@
 	let walk = $state.raw(startWalk());
 	/** Clairière trouvée pendant ce voyage « À mon rythme ». */
 	let groveSeen = $state(false);
-	let endTitle = $state('');
-	let endNote = $state('');
 	/** Dernier voyage fait « À mon rythme » : « Recommencer » y revient. */
 	let walked = $state(false);
 
@@ -342,7 +340,7 @@
 				notice = event.hazard === 'verre' ? 'Crevaison ! Un coup de pompe…' : 'Aïe, le tronc ! On se relève…';
 				break;
 			case 'end':
-				finish(game.ending);
+				finish();
 				break;
 			case 'charging':
 				say(messages.charging);
@@ -350,7 +348,7 @@
 				break;
 			case 'glide':
 				unlatch();
-				say(touch ? 'Visez la cible : Cabrer pour monter, Piquer pour descendre' : 'Visez la cible : ↑ pour cabrer, → pour piquer');
+				say(touch ? 'Cabrer pour monter, Piquer pour descendre' : '↑ pour cabrer, → pour piquer');
 				break;
 			case 'flight':
 				unlatch();
@@ -431,27 +429,7 @@
 		shore: 'Félicitations ! Vous voilà sur l’autre rive'
 	};
 
-	const titles: Record<Exclude<Ending, ''>, string> = {
-		jet: 'L’autre rive !',
-		leap: 'Un ours a sauté la falaise !',
-		swim: 'Un ours a traversé la brume !',
-		glide: 'L’autre rive !'
-	};
-
-	/** L'état dans lequel on arrive : ni score ni échec. */
-	function condition(hits: number) {
-		if (!hits) return 'Arrivé en pleine forme !';
-		if (hits === 1) return 'Arrivé un peu cabossé !';
-		return hits < 4 ? 'Arrivé cabossé !' : 'En miettes, mais arrivé !';
-	}
-
-	function finish(ending: Ending) {
-		endTitle = condition(game.hits.length);
-		// Le grand saut de l'ours mérite d'être dit aussi.
-		const aimed = game.landing === 2 ? 'Pile dans la cible !' : game.landing === 1 ? 'Dans la cible !' : '',
-			ringed = game.rings.every((ring) => ring > 0) ? 'Tous les cercles !' : '';
-		endNote =
-			ending === 'leap' || ending === 'swim' ? titles[ending] : [ringed, aimed].filter(Boolean).join(' ');
+	function finish() {
 		void show('end');
 	}
 
@@ -536,7 +514,7 @@
 		game.x = CLIFF + 2660;
 		game.y = groundY(game.x);
 		game.rest = 4;
-		finish(ending);
+		finish();
 	}
 
 	function onDialogCancel(event: Event) {
@@ -770,9 +748,8 @@
 			</label>
 			{@render links()}
 		{:else if screen === 'end'}
-			<h2 id="balade-title" class="ds-h2" tabindex="-1" data-focus>{endTitle}</h2>
-			{#if endNote}<p>{endNote}</p>{/if}
-			<button class="action primary wide" type="button" onclick={walked ? beginWalk : begin}>Recommencer</button>
+			<h2 id="balade-title" class="sr">Fin de la balade</h2>
+			<button class="action primary wide" type="button" data-focus onclick={walked ? beginWalk : begin}>Recommencer</button>
 			{@render links()}
 		{:else if screen === 'walk'}
 			<h2 id="balade-title" class="ds-h3" tabindex="-1" data-focus>

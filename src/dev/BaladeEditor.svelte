@@ -14,7 +14,7 @@
 		LAKE,
 		LENGTH,
 		SIGN,
-		TARGET,
+		LIGHTHOUSE,
 		TRAIL,
 		VALE,
 		bedY,
@@ -68,7 +68,7 @@
 		{ name: 'Plaine d’orage', x: 14000 },
 		{ name: 'Croisement 4', x: crossings[3].x + LENGTH / 2 },
 		{ name: 'Falaise', x: CLIFF },
-		{ name: 'Phare', x: TARGET.x },
+		{ name: 'Phare', x: LIGHTHOUSE.x },
 		{ name: 'Montagne (sentier bonus)', x: ALP.x + ALP.end / 2 }
 	];
 
@@ -283,7 +283,7 @@
 			[12250, 'Orage'],
 			[17350, 'Éclaircie'],
 			[CLIFF, 'Falaise'],
-			[TARGET.x, 'Phare'],
+			[LIGHTHOUSE.x, 'Phare'],
 			[ALP.x, 'Montagne : montée'],
 			[ALP.x + ALP.summit, 'Sommet'],
 			[ALP.x + ALP.cable, 'Tyrolienne'],
