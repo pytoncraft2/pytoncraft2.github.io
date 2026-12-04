@@ -2268,7 +2268,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const hopping = overCrevasse(game),
 			foot = onFoot(game),
 			// Désarçonné par l'ours, une fois retombé : étourdi, sur le dos.
-			dazed = game.stopped > 0 && game.t - game.thrown > GREED.fly;
+			// Seulement pour cet arrêt-là : les autres (foudre, crevaison…) gardent leur propre animation.
+			dazed =
+				game.stopped > 0 &&
+				game.t - game.thrown > GREED.fly &&
+				game.t - game.thrown <= game.stoppedFor - game.stopped + 0.05;
 		const tilt = game.vehicle === 'hover' ? slope * 0.35 : game.vehicle === 'jet' ? 0 : slope;
 		const since = game.t - game.changed,
 			leap = game.t - game.jumped;
