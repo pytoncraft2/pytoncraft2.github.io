@@ -9,6 +9,7 @@
 		beat,
 		canClimb,
 		canDive,
+		canValley,
 		canWoods,
 		choose,
 		chooseTrail,
@@ -196,8 +197,9 @@
 		gliding = flying && game.vehicle === 'glider';
 		climbing = canClimb(game);
 		const diving = canDive(game),
-			wooded = canWoods(game);
-		picked = game.pick > 0 || game.dive || game.woodsPick || (climbing && game.climb);
+			wooded = canWoods(game),
+			vale = canValley(game);
+		picked = game.pick > 0 || game.valley || game.dive || game.woodsPick || (climbing && game.climb);
 		pressed = { brake: braking, push: pushing, lift: active('lift') };
 		const next = nextPath(game);
 		const target = next ? crossings[game.index].paths[next] : undefined;
@@ -210,6 +212,10 @@
 				? game.climb
 					? '↑ Annuler'
 					: '↑ Monter'
+			: vale
+				? game.valley
+					? '↓ Annuler'
+					: '↓ Cascade'
 			: diving
 				? game.dive
 					? '↓ Annuler'
@@ -605,6 +611,7 @@
 		if (!running()) return;
 		const path = renderer?.galleryAt(event.offsetX, event.offsetY);
 		if (path) choose(game, path);
+		else if (canValley(game) && renderer?.valeAt(event.offsetX, event.offsetY)) choose(game);
 		else if (canDive(game) && renderer?.grottoAt(event.offsetX, event.offsetY)) choose(game);
 		else if (canWoods(game) && renderer?.woodsAt(event.offsetX, event.offsetY)) choose(game);
 		else if (renderer?.trailAt(event.offsetX, event.offsetY)) chooseTrail(game);

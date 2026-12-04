@@ -3073,23 +3073,28 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const base = rgb(a).map((n, i) => n + (rgb(b)[i] - n) * t);
 		return `rgb(${base.map((n, i) => Math.round(n + (rgb(WHITE)[i] - n) * snow)).join(' ')})`;
 	}
-	/** Panneau du sentier : une flèche vers la route, une vers le haut, ornée d'un flocon. */
+	/**
+	 * Panneau du sentier : une flèche vers la route, une vers le haut, ornée d'un flocon, et en VTT une
+	 * vers le bas, ornée d'une vague, pour le chemin de la cascade.
+	 */
 	function fork(left: number, right: number) {
 		const x = (game.alp ? ALP.x : TRAIL.from) - 60,
-			chosen = game.climb || game.alp;
+			chosen = game.climb || game.alp,
+			vale = game.vehicle === 'vtt' && !game.alp,
+			down = game.valley || game.low;
 		if (right < x - 100 || left > x + 100) return;
 		placed(x, plainY(x) - 2, () => {
 			line(
 				[
 					[0, 2],
-					[0, -86]
+					[0, -100]
 				],
 				5,
 				'#5d4030'
 			);
 			placed(
 				2,
-				-72,
+				-86,
 				() => {
 					poly(
 						[
@@ -3117,14 +3122,37 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			);
 			poly(
 				[
-					[-6, -50],
-					[40, -50],
-					[53, -40],
-					[40, -30],
-					[-6, -30]
+					[-6, -64],
+					[40, -64],
+					[53, -54],
+					[40, -44],
+					[-6, -44]
 				],
-				chosen ? '#b0563f' : '#8a5a40'
+				chosen || down ? '#b0563f' : '#8a5a40'
 			);
+			if (vale)
+				placed(
+					2,
+					-26,
+					() => {
+						poly(
+							[
+								[-8, -10],
+								[44, -10],
+								[56, 0],
+								[44, 10],
+								[-8, 10]
+							],
+							down ? '#f2b45a' : '#3f7f9a'
+						);
+						for (const dy of [-3, 3]) {
+							const wave: Point[] = [];
+							for (let i = 0; i <= 8; i += 1) wave.push([10 + i * 2.5, dy + Math.sin(i * 1.2) * 1.6]);
+							line(wave, 1.8, '#ffffff');
+						}
+					},
+					0.38
+				);
 		});
 	}
 	/** Devant la montagne : grotte, câble, drapeau, skis, animaux et nuages. */
@@ -4809,8 +4837,17 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		trailAt(px: number, py: number) {
 			const x = px / view.scale + view.cam,
 				y = (py - view.oy) / view.scale;
-			const post = Math.abs(x - TRAIL.from + 40) < 60 && y > groundY(x) - 120 && y < groundY(x);
+			// En VTT, le bas du poteau porte la flèche de la cascade (`valeAt`).
+			const floor = game.vehicle === 'vtt' ? 40 : 0,
+				post = Math.abs(x - TRAIL.from + 40) < 60 && y > groundY(x) - 120 && y < groundY(x) - floor;
 			return post || (x > TRAIL.from + 60 && x < TRAIL.from + 700 && Math.abs(y - (plainY(x) - altitude(x - TRAIL.from) - 20)) < 50);
+		},
+		/** Flèche de la cascade, sur le panneau, ou départ du chemin du VTT touchés, en pixels du canvas. */
+		valeAt(px: number, py: number) {
+			const x = px / view.scale + view.cam,
+				y = (py - view.oy) / view.scale,
+				arrow = Math.abs(x - TRAIL.from + 40) < 60 && y > groundY(x) - 40 && y < groundY(x) + 10;
+			return arrow || (x > VALE.from - 40 && x < VALE.from + 400 && Math.abs(y - (valeY(x) - 20)) < 50);
 		},
 		/** Entrée de la grotte de glace touchée, en pixels du canvas. */
 		grottoAt(px: number, py: number) {
