@@ -162,6 +162,16 @@ const wheelbase: Record<VehicleId, number> = {
 
 /** Profondeur où une galerie se couvre : la voûte commence là, assez haut pour passer dessous. */
 const COVER = 80;
+/** Amplitude des vagues à la surface du lac. */
+const WAVE = 2.5;
+/** Éclats de verre sur la route : abscisse, hauteur, demi-largeur à la base, penchant de la pointe. */
+const GLASS: readonly [number, number, number, number][] = [
+	[-14, 6, 3, -2],
+	[-8, 11, 3.5, 1],
+	[-1, 7, 3, -1.5],
+	[5, 13, 4, 2.5],
+	[12, 5, 3, 1.5]
+];
 /** Seuil de la voûte, compté depuis le début de la galerie ; le même avant la sortie, par symétrie. */
 const LINTEL = ([0, 1, 2] as const).map((k) => {
 	let l = shapes[k].from;
@@ -247,11 +257,13 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		drive = 0,
 		/** Part du sous-bois dans la visée de la caméra : elle glisse vers lui dès qu'il est choisi. */
 		woodsView = 0,
+		/** Arbre de la ruche à dessiner devant le cycliste, quand il passe derrière sur le sentier bonus. */
+		hiveFront: { grown: number; tint: number; tone: string } | null = null,
 		/** Épaule et tête du cycliste, posées par le dessin du corps : les bras du hourra s'y calent. */
 		shoulder: Point = [0, 0],
 		face: Point = [0, 0],
-		/** Bassin du skieur : avec l'épaule, il donne l'axe du dos où s'accroche le véhicule porté. */
-		waist: Point = [0, 0],
+		/** Bassin du cycliste : avec l'épaule, il donne l'axe du dos où s'accrochent véhicule porté et jetpack. */
+		waist: Point = [-4, -30],
 		/** Main avant, en pixels du canevas, posée par le dessin du bras : le fil du cerf-volant y part. */
 		grip: DOMPoint | null = null,
 		rush = 0,
@@ -359,6 +371,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		return p;
 	}
 	function bend(hx: number, hy: number) {
+		waist = [hx, hy];
 		const cos = Math.cos(lean),
 			sin = Math.sin(lean);
 		return (x: number, y: number): Point => [
@@ -583,6 +596,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			} else if (cheering) {
 				leg(0, -27, -6, -1, 14, 14);
 				leg(0, -27, 6, -1, 14, 14);
+				waist = [0, -27];
 				shoulder = [2, -44];
 				line([[0, -27], shoulder], 3.5, col.rider);
 				head(4, -54);
@@ -597,6 +611,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					4,
 					col.rider
 				);
+				waist = [-18, bar - 12 - dip];
 				shoulder = [0, bar - 15];
 				line([shoulder, [6, bar - 6], hold([8, bar])], 3.5, col.rider);
 				head(9, bar - 18);
@@ -727,6 +742,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.fillStyle = '#b84d45';
 			ctx.fillRect(-11, y - 35, 8, 20);
 			if (withRider) {
+				waist = [0, y - 18];
 				shoulder = [2, y - 34];
 				if (landed) {
 					leg(0, y - 18, -4, -1.75, 12.5, 12.5);
@@ -2096,34 +2112,56 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			([0, 1, 2] as const).forEach((k) => {
 				const p = c.paths[k],
 					s = shapes[k],
-					y = (l: number) => pathY(c, k, c.x + l) - 2;
+					y = (l: number) => pathY(c, k, c.x + l) - 2,
+					// Posés sur la pente de la rampe, et non à plat au-dessus.
+					lie = (l: number) => Math.atan2(y(l + 12) - y(l - 12), 24);
 				if (c.x + s.to < left || c.x > right) return;
 				// Du dehors, seuls l'obstacle et le véhicule se voient : ils sont dans l'amorce.
 				const open = !k || (opened.get(p.place) ?? 0) > 0.5;
 				if (p.hazard)
-					placed(c.x + s.hazard, y(s.hazard), () => {
-						if (p.hazard === 'tronc') {
-							disc(0, -10, 11, '#7a543c');
-							disc(0, -10, 7, '#c89b72');
-							disc(0, -10, 3, '#7a543c');
-						} else
-							for (let g = -3; g <= 3; g += 1)
-								poly(
-									[
-										[g * 7 - 4, 0],
-										[g * 7 + 1, -9 - (Math.abs(g) % 2) * 6],
-										[g * 7 + 4, 0]
-									],
-									'#bdf3ff'
-								);
-					});
+					placed(
+						c.x + s.hazard,
+						y(s.hazard),
+						() => {
+							if (p.hazard === 'tronc') {
+								disc(0, -10, 11, '#7a543c');
+								disc(0, -10, 7, '#c89b72');
+								disc(0, -10, 3, '#7a543c');
+							} else
+								// Éclats de bouteille : quelques pointes inégales, penchées, serrées sur la route.
+								for (const [x, h, w, bend] of GLASS) {
+									poly(
+										[
+											[x - w, 1],
+											[x + bend, -h],
+											[x + w, 1]
+										],
+										'#bdf3ff'
+									);
+									line(
+										[
+											[x - w * 0.3, -1],
+											[x + bend * 0.8, -h * 0.75]
+										],
+										1,
+										'#ffffff'
+									);
+								}
+						},
+						lie(s.hazard)
+					);
 				if (!game.taken.includes(p.place))
-					placed(c.x + s.object, y(s.object), () => {
-						ctx.globalAlpha = 0.35;
-						disc(0, -22, 33, '#ffe7a8');
-						ctx.globalAlpha = 1;
-						drawVehicle(p.vehicle, 0, false, 0, 0);
-					});
+					placed(
+						c.x + s.object,
+						y(s.object),
+						() => {
+							ctx.globalAlpha = 0.35;
+							disc(0, -22, 33, '#ffe7a8');
+							ctx.globalAlpha = 1;
+							drawVehicle(p.vehicle, 0, false, 0, 0);
+						},
+						lie(s.object)
+					);
 				if (open && p.extra && !owns(game, p.extra))
 					placed(c.x + s.extra, y(s.extra), () => {
 						ctx.globalAlpha = 0.35;
@@ -2241,6 +2279,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		if (inCave(game)) din(still);
 		if (game.kiteOpen && still) hop += 4 + Math.sin(game.t * 6) * 4;
 		grip = null;
+		// Le cerf-volant se déplie au bout de sa ficelle, ou se replie sur le dos.
+		kiteShow += ((game.kiteOpen ? 1 : 0) - kiteShow) * (still ? 0.12 : 1);
 		if (game.stopped && game.stopKind === 'foudre') col = { ...col, rider: '#85858f', helmet: '#5d5d68' };
 		placed(
 			game.x,
@@ -2252,6 +2292,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				// Au hourra, on se redresse sur le vélo.
 				const proud = game.vehicle === 'route' ? -0.75 : game.vehicle === 'jet' ? 0 : -0.4;
 				lean = game.phase === 'shore' ? proud : wet > 0.2 ? 0 : wanted;
+				// Replié, le cerf-volant tient sur le dos, derrière le jetpack ; ouvert, il est au bout de sa ficelle.
+				if (game.hasKite && kiteShow < 0.5) strapped(() => foldedKite(game.burn > 0), 0.7, 10, -0.6);
+				if (game.hasJet && !airborne) strapped(foldedJet, 0.55, 6);
 				if (cable) hanging(game.vehicle, still ? game.t : 0);
 				else if (foot) pushed(game.vehicle, still ? game.t : 0);
 				else {
@@ -2350,19 +2393,15 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						: tilt
 		);
 		if (depth > 0.2 && !foot) powder(depth);
+		if (hiveFront) hiveTree(hiveFront);
+		hiveFront = null;
 		if (game.alp) wisps(left, right, still);
 		rings(left, right, still, true);
 		secrets(still);
 		bees(still);
 		if (game.phase === 'swim') mist(left, right, bottom, still, 0.45);
-		if (game.hasJet && !airborne) placed(game.x - 13, y - hop - 42, foldedJet, -0.2);
 		water(left, right, still);
-		// Replié, le cerf-volant tient sur le dos ; ouvert, il se déplie au bout de sa ficelle.
-		kiteShow += ((game.kiteOpen ? 1 : 0) - kiteShow) * (still ? 0.12 : 1);
 		if (game.hasKite) {
-			const bx = game.x - 9,
-				by = y - hop - 47;
-			if (kiteShow < 0.5) placed(bx, by, () => foldedKite(game.burn > 0), -0.5);
 			// Le fil part de la main, telle que le bras vient d'être dessiné ; à défaut, du buste.
 			const held = grip ? ctx.getTransform().inverse().transformPoint(grip) : null,
 				hx = held ? held.x : game.x + 8,
@@ -3304,6 +3343,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const step = Math.sin(game.x / 7);
 		leg(-26, -27, -27 + step * 8, -1 - Math.max(0, step) * 3, 14, 14);
 		leg(-26, -27, -27 - step * 8, -1 - Math.max(0, -step) * 3, 14, 14);
+		waist = [-26, -27];
 		shoulder = [-18, -44];
 		line([[-26, -27], shoulder], 3.5, col.rider);
 		line([shoulder, [-10, -38], hold(hand)], 3.5, col.rider);
@@ -3724,7 +3764,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.globalAlpha = marked ? 1 : 0.4;
 		line(edge, marked ? 5 : 2.5, marked ? '#f2b45a' : col.road);
 		ctx.globalAlpha = 1;
-		if (a < HIVE.u + 120 && b > HIVE.u - 120) hiveTree(far);
+		if (a < HIVE.u + 120 && b > HIVE.u - 120) {
+			// Planté plus près de nous que le sentier bonus : on y passe derrière sa couronne.
+			if (game.alp && !game.woods) hiveFront = far;
+			else hiveTree(far);
+		}
 	}
 	/** Hauteur de la ruche au-dessus du sentier, et de son entrée, d'où sortent les abeilles. */
 	const HANG = { top: 118, middle: 98, mouth: 84 };
@@ -3911,6 +3955,19 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.restore();
 		shoulder = kept;
 	}
+	/**
+	 * Objet replié sanglé dans le dos (jetpack, cerf-volant) : il suit l'axe du bassin à l'épaule, posé à
+	 * l'image précédente. `along` : part du dos depuis le bassin ; `out` : décalage vers l'arrière ; `turn` :
+	 * inclinaison en plus de celle du dos.
+	 */
+	function strapped(draw: () => void, along: number, out: number, turn = 0) {
+		const [hx, hy] = waist,
+			dx = shoulder[0] - hx,
+			dy = shoulder[1] - hy,
+			len = Math.hypot(dx, dy) || 1;
+		// Décalé vers le dos, du côté opposé au regard.
+		placed(hx + dx * along + (dy / len) * out, hy + dy * along - (dx / len) * out, draw, Math.atan2(dx, -dy) + turn);
+	}
 	const airborneOrShore = () => game.phase !== 'ride';
 	/** Cycliste suspendu au câble, 90 au-dessus de ses pieds, véhicule rangé sur le dos. */
 	function hanging(kind: VehicleId, t: number) {
@@ -3992,29 +4049,35 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			);
 	}
 	const lakeSeen = (left: number, right: number) => right > LAKE.from && left < LAKE.to;
+	/** Surface du lac : de petites vagues de `WAVE` de part et d'autre du niveau. */
+	const waveY = (x: number, still: number) => LAKE.level + Math.sin(x / 26 + (still ? game.t * 2.4 : 0)) * WAVE;
 	function lakeBed(left: number, right: number, still: number) {
 		if (!lakeSeen(left, right)) return;
 		const t = still ? game.t : 0,
 			shape: Point[] = [];
 		for (let x = LAKE.from; x <= LAKE.to; x += 10) if (bedY(x) > LAKE.level) shape.push([x, bedY(x)]);
-		poly(
-			[[shape[0][0], LAKE.level], ...shape, [shape[shape.length - 1][0], LAKE.level]],
-			mix('#bfe6ee', '#1a4a66', 0.1)
-		);
-		ctx.globalAlpha = 0.25;
+		// Le fond monte jusqu'à la vague, et non jusqu'au niveau plat : sinon il dépasse dans ses creux.
+		const surface: Point[] = shape.map(([x]): Point => [x, waveY(x, still)]);
+		poly([...surface, ...[...shape].reverse()], mix('#bfe6ee', '#1a4a66', 0.1));
+		// Rais de lumière : ils pâlissent en descendant et s'éteignent avant le fond, sans entrer dans le sol.
 		for (let i = 0; i < 5; i += 1) {
-			const x = LAKE.from + 300 + i * 95;
+			const x = LAKE.from + 300 + i * 95,
+				end = LAKE.level + (Math.min(bedY(x - 8), bedY(x - 50)) - LAKE.level) * 0.7,
+				fade = ctx.createLinearGradient(0, LAKE.level, 0, end),
+				// Sous le creux des vagues, pour ne pas dépasser de la surface.
+				start = LAKE.level + WAVE;
+			fade.addColorStop(0, 'rgb(255 255 255 / 0.25)');
+			fade.addColorStop(1, 'rgb(255 255 255 / 0)');
 			poly(
 				[
-					[x, LAKE.level],
-					[x + 26, LAKE.level],
-					[x - 8, bedY(x) - 6],
-					[x - 50, bedY(x) - 6]
+					[x, start],
+					[x + 26, start],
+					[x - 8, end],
+					[x - 50, end]
 				],
-				'#ffffff'
+				fade
 			);
 		}
-		ctx.globalAlpha = 1;
 		signpost();
 		const sand = shape.map(([x, y]): Point => [x, y + 1]);
 		line(sand, 7, '#e0cfa4');
@@ -4311,7 +4374,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			floor: Point[] = [];
 		for (let x = LAKE.from; x <= LAKE.to; x += 8)
 			if (bedY(x) > LAKE.level) {
-				top.push([x, LAKE.level + Math.sin(x / 26 + (still ? game.t * 2.4 : 0)) * 2.5]);
+				top.push([x, waveY(x, still)]);
 				floor.push([x, bedY(x)]);
 			}
 		ctx.globalAlpha = 0.32;
@@ -4320,46 +4383,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		line(top, 3, '#2d9cc4');
 	}
 	/** Arbre du début : plein à l'aller, creux et éclairé quand le monocycle revient vers lui. */
-	/**
-	 * Entaille de griffe : fine aux deux bouts, large au milieu, un peu courbe, avec une ombre sur un bord.
-	 * `bow` courbe le tracé vers sa normale.
-	 */
-	function gouge(a: Point, b: Point, width: number, bow: number, wood: string) {
-		const dx = b[0] - a[0],
-			dy = b[1] - a[1],
-			len = Math.hypot(dx, dy),
-			nx = -dy / len,
-			ny = dx / len,
-			left: Point[] = [],
-			right: Point[] = [];
-		for (let i = 0; i <= 10; i += 1) {
-			const t = i / 10,
-				w = (width / 2) * Math.sin(Math.PI * t) ** 0.7,
-				cx = a[0] + dx * t + nx * bow * Math.sin(Math.PI * t),
-				cy = a[1] + dy * t + ny * bow * Math.sin(Math.PI * t);
-			left.push([cx + nx * w, cy + ny * w]);
-			right.unshift([cx - nx * w, cy - ny * w]);
-		}
-		const edge = [...left, ...right];
-		poly(
-			edge.map(([x, y]): Point => [x + 0.9, y + 1.1]),
-			'#3f2e2a'
-		);
-		poly(edge, wood);
-	}
-	/**
-	 * Coup de patte : `claws` griffes presque parallèles parties de `from`, inclinées de `tilt` (radians depuis la
-	 * verticale, positif vers la droite).
-	 */
-	function swipe(tilt: number, claws: number, from: Point, reach: number, width: number, wood: string) {
-		const side = Math.sign(tilt);
-		for (let k = 0; k < claws; k += 1) {
-			const lean = tilt + side * k * 0.03,
-				long = reach * (1 - Math.abs(k - (claws - 1) / 2) * 0.12),
-				start: Point = [from[0] + k * 6.5 * side * Math.cos(tilt), from[1] - k * 6.5 * Math.sin(Math.abs(tilt)) * 0.4];
-			gouge(start, [start[0] + Math.sin(lean) * long, start[1] + Math.cos(lean) * long], width, side * 0.9, wood);
-		}
-	}
 	function hollowTree(x: number, open: number) {
 		placed(x, groundY(x), () => {
 			poly(
@@ -4371,10 +4394,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				],
 				'#6b5250'
 			);
-			// Griffes d'ours, plus haut que la tête du cycliste : un coup de patte franc, quatre doigts en
-			// éventail, par-dessus un plus ancien, plus court et plus pâle, qui le croise.
-			swipe(-0.75, 3, [9, -66], 20, 2, '#c9ab8c');
-			swipe(0.25, 4, [-10, -69], 27, 2.6, '#ecd3b2');
 			disc(-30, -104, 34, col.tree);
 			disc(32, -106, 36, col.tree);
 			disc(0, -136, 46, col.tree);
@@ -4392,7 +4411,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				ctx.fill();
 				ctx.globalAlpha = 1;
 			}
-			// À l'aller, avec les griffes : un oiseau qui regarde vers la gauche.
+			// À l'aller : un oiseau qui regarde vers la gauche.
 			if (game.grove) return;
 			placed(-46, -78, () => {
 				line(

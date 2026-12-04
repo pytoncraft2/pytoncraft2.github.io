@@ -299,7 +299,7 @@ export const LENGTH = 1942;
 export const shapes: readonly [Shape, Shape, Shape] = [
 	{ from: 0, to: LENGTH, ramp: 1, depth: 0, object: 760, extra: 0, hazard: 0 },
 	{ from: 442, to: 1502, ramp: 400, depth: 85, object: 592, extra: 760, hazard: 537 },
-	{ from: 0, to: LENGTH, ramp: 560, depth: 170, object: 150, extra: 420, hazard: 95 }
+	{ from: 0, to: LENGTH, ramp: 560, depth: 170, object: 200, extra: 420, hazard: 95 }
 ];
 export const crossings: readonly Crossing[] = [
 	{
