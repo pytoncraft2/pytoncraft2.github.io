@@ -318,6 +318,8 @@
 						? 'Une ruche pend au-dessus du sentier : les abeilles vous ont remarqué. Aller doucement les garde calmes.'
 						: event.mood === 'angry'
 							? 'Les abeilles attaquent ! On fuit à toute allure.'
+							: event.mood === 'raided'
+								? 'L’ours plonge la patte dans la ruche, sous les abeilles furieuses, et y reste.'
 							: 'Au pas sous la ruche : les abeilles vous saluent.';
 				break;
 			case 'carved':
@@ -372,7 +374,8 @@
 		'leave',
 		'leap',
 		'splash',
-		'swim'
+		'swim',
+		'thrown'
 	]);
 	function described(type: SimpleEvent) {
 		return scenery.has(type) || ((type === 'storm' || type === 'tailwind') && !game.hasKite);
@@ -417,6 +420,8 @@
 		splash: 'L’ours nage dans la brume',
 		mount: 'L’ours s’est réveillé. En route, sur son dos !',
 		swim: 'L’ours nage',
+		sniff: 'L’ours s’arrête et renifle…',
+		thrown: 'Sous une ruche, l’ours se dresse : vous glissez de son dos. Étourdi, vous repartez en monocycle.',
 		shore: 'Félicitations ! Vous voilà sur l’autre rive'
 	};
 
