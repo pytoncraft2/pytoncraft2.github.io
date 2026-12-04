@@ -1,5 +1,4 @@
 import svelte from '@astrojs/svelte';
-import type { AstroIntegration } from 'astro';
 import { defineConfig, fontProviders } from 'astro/config';
 
 declare const process: {
@@ -18,17 +17,6 @@ function resolveBasePath(): string {
 
 const base = resolveBasePath();
 
-/** Éditeur de croquis du jeu (`/balade/editeur`) : servi par `npm run dev` seulement, jamais publié. */
-const sketchEditor: AstroIntegration = {
-	name: 'balade-editeur',
-	hooks: {
-		'astro:config:setup': ({ command, injectRoute }) => {
-			if (command === 'dev')
-				injectRoute({ pattern: '/balade/editeur', entrypoint: './src/dev/balade-editeur.astro' });
-		}
-	}
-};
-
 /** Polices de repli, comme avant l'arrivée de la police du site. */
 const fallbacks: [string, ...string[]] = [
 	'system-ui',
@@ -46,7 +34,7 @@ export default defineConfig({
 	build: {
 		format: 'file'
 	},
-	integrations: [svelte(), sketchEditor],
+	integrations: [svelte()],
 	// Téléchargées au build et servies par le site : aucune requête vers Google pour les visiteurs.
 	// Polices variables : un seul fichier par famille et par jeu de caractères.
 	// `optimizedFallbacks` désactivé : l'ajustement calculé pour Sora (171 %) est faux, les titres
