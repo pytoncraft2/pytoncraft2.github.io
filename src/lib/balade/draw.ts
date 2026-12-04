@@ -127,7 +127,7 @@ const blend = (t: number): Palette => ({
 	helmet: mix(day.helmet, night.helmet, t),
 	tree: mix(day.tree, night.tree, t)
 });
-/** Couleurs de l'arc-en-ciel, de l'extérieur vers l'intérieur. */
+/** Couleurs de l'arc-en-ciel de la cascade, de l'extérieur vers l'intérieur. */
 const RAINBOW = ['#e8505b', '#f29b4a', '#f4d35e', '#6fcf86', '#4fa9e0', '#6c6fd6', '#a86ad0'];
 /** Coucher du soleil, après l'orage : il commence à `from` et finit `span` plus loin, juste avant la falaise. */
 const SUNSET = { from: 17500, span: 700 };
@@ -1755,7 +1755,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		// Le soir avance jusqu'à la fin de l'orage, le soleil se couche juste avant la falaise ; l'aube se
 		// lève pendant l'envol. Sous l'orage, les nuages assombrissent tout et cachent le soleil : l'éclaircie
-		// le retrouve bas, avec l'arc-en-ciel. Dans la clairière, il fait toujours nuit.
+		// le retrouve bas. Dans la clairière, il fait toujours nuit.
 		// Sur la montagne, l'heure avance comme si l'on restait sur la plaine.
 		const when = game.alp
 			? TRAIL.from + ((TRAIL.back - TRAIL.from) * (game.x - ALP.x)) / ALP.end
@@ -1849,24 +1849,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				2,
 				'#cfdcff'
 			);
-			ctx.globalAlpha = 1;
-		}
-		// Après l'orage, à l'opposé du soleil bas : un grand arc-en-ciel, qui s'éteint au coucher.
-		const rainbow =
-			game.grove || game.alp
-				? 0
-				: smooth((when - 17150) / 400) * (1 - smooth((when - SUNSET.from - 350) / 300));
-		if (rainbow > 0.01) {
-			const r = horizon * 0.95,
-				band = 8 * scale;
-			ctx.globalAlpha = 0.5 * rainbow;
-			RAINBOW.forEach((c, i) => {
-				ctx.beginPath();
-				ctx.arc(w * 0.32, horizon * 1.08, r - i * band, Math.PI, 2 * Math.PI);
-				ctx.lineWidth = band + 0.5;
-				ctx.strokeStyle = c;
-				ctx.stroke();
-			});
 			ctx.globalAlpha = 1;
 		}
 		ridge(horizon, 190 * scale, 130 * scale, (cam + game.pan) * 0.08 * still, col.far, w, h);
@@ -4515,6 +4497,28 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.fill();
 		}
 		ctx.globalAlpha = 1;
+		// Arc-en-ciel dans la bruine, sur l'eau qui tombe et de jour : seulement pour qui a pris le chemin du
+		// VTT, et une fois devant la chute, comme s'il fallait trouver l'angle.
+		const angle = game.low ? smooth((game.x - bank) / 120) * smooth((back - game.x) / 120) : 0,
+			bright = angle * (1 - smooth(dusk / 0.6));
+		if (bright > 0.01) {
+			const mid = (wide[0] + wide[1]) / 2,
+				band = 7,
+				r = 235;
+			ctx.save();
+			ctx.beginPath();
+			[...lower, ...lower.map(([x]): Point => [x, deep(x)]).reverse()].forEach(([x, py]) => ctx.lineTo(x, py));
+			ctx.clip();
+			ctx.globalAlpha = 0.45 * bright;
+			RAINBOW.forEach((c, i) => {
+				ctx.beginPath();
+				ctx.arc(mid, deep(mid) + 40, r - i * band, Math.PI, 2 * Math.PI);
+				ctx.lineWidth = band + 0.5;
+				ctx.strokeStyle = c;
+				ctx.stroke();
+			});
+			ctx.restore();
+		}
 		// Le pont : deux piles jusqu'au fond, le tablier sous la route et le garde-corps au-dessus du vide.
 		for (const k of [1, 2]) {
 			const px = from + ((to - from) * k) / 3;
