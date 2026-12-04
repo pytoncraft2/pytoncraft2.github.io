@@ -2128,9 +2128,77 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						y(s.hazard),
 						() => {
 							if (p.hazard === 'tronc') {
-								disc(0, -10, 11, '#7a543c');
-								disc(0, -10, 7, '#c89b72');
-								disc(0, -10, 3, '#7a543c');
+								// Rondin couché en travers du chemin, vu de trois quarts : le flanc d'écorce,
+								// un moignon de branche, un peu de mousse, et la coupe avec ses cernes face au cycliste.
+								const bark = mix('#6b5250', '#2c2224', dusk),
+									groove = mix('#4a3532', '#120d0e', dusk),
+									wood = mix('#dcb48a', '#6e5a48', dusk),
+									ring = mix('#a5774f', '#3e3028', dusk),
+									moss = mix('#6f9f55', '#1d4636', dusk),
+									oval = (rx: number, ry: number, fill: string, stroke?: string) => {
+										ctx.beginPath();
+										ctx.ellipse(13, -10, rx, ry, 0, 0, 7);
+										ctx.fillStyle = fill;
+										ctx.fill();
+										if (!stroke) return;
+										ctx.lineWidth = 1.2;
+										ctx.strokeStyle = stroke;
+										ctx.stroke();
+									};
+								line(
+									[
+										[-14, -10],
+										[8, -10]
+									],
+									20,
+									bark
+								);
+								line(
+									[
+										[-14, -3],
+										[8, -3]
+									],
+									6,
+									groove
+								);
+								for (const [a, b, h] of [
+									[-16, -6, -14],
+									[-3, 6, -16],
+									[-9, 2, -9]
+								])
+									line(
+										[
+											[a, h],
+											[b, h]
+										],
+										1.5,
+										groove
+									);
+								poly(
+									[
+										[-4, -18],
+										[-7, -25],
+										[-3, -26],
+										[0, -18]
+									],
+									bark
+								);
+								disc(-5, -25.5, 1.8, wood);
+								disc(-13, -18.5, 3, moss);
+								disc(-9.5, -19.5, 2.5, moss);
+								disc(-16.5, -16, 2.5, moss);
+								oval(5.5, 10, bark);
+								oval(4, 8.5, wood, ring);
+								oval(2.4, 5, wood, ring);
+								disc(13, -10, 1, ring);
+								line(
+									[
+										[13, -10],
+										[15.5, -16]
+									],
+									1,
+									groove
+								);
 							} else
 								// Éclats de bouteille : quelques pointes inégales, penchées, serrées sur la route.
 								for (const [x, h, w, bend] of GLASS) {
