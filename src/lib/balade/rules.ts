@@ -25,7 +25,7 @@ export type GameEvent =
 	| { type: 'hive'; mood: Exclude<HiveMood, 'calm'> }
 	| { type: 'sign' | 'fork' | 'trail' | 'cloud' | 'summit' | 'skis' | 'kicker' | 'grotto' | 'cavern' | 'home' }
 	| { type: 'woods' }
-	| { type: 'grove' | 'leave' | 'mount' | 'swim' }
+	| { type: 'grove' | 'leave' | 'mount' | 'swim' | 'sniff' | 'thrown' }
 	| { type: 'skim' | 'surf' | 'dive' | 'zip' | 'mist' }
 	| { type: 'flight' | 'glide' | 'shore' | 'end' };
 
@@ -93,6 +93,9 @@ export type Game = {
 	sleepers: Record<Sleeper, { mood: Mood; at: number }>;
 	/** Ruche : humeur, instant où elle a changé, et agitation de 0 à 1. */
 	hive: { mood: HiveMood; at: number; stir: number };
+	/** Ours gourmand : instant où il a flairé la ruche, puis où il nous a désarçonnés (-9 avant). */
+	craved: number;
+	thrown: number;
 	carved: boolean;
 	lingered: number;
 	/** Note de l'atterrissage en deltaplane, ou -1. */
@@ -114,7 +117,7 @@ export type Game = {
 	alp: boolean;
 	/** Cumul des décalages d'abscisse : `x + pan` ne saute jamais, pour les collines et l'herbe. */
 	pan: number;
-	/** Sentier choisi au panneau ; panneau déjà signalé ; véhicule porté sur le dos à skis. */
+	/** Sentier choisi au panneau ; panneau déjà signalé ; véhicule porté sur le dos, à skis ou à dos d'ours. */
 	climb: boolean;
 	forked: boolean;
 	carried: VehicleId | '';
@@ -404,7 +407,7 @@ export const TRAIL = { near: 6250, from: 6950, back: 6950 + ALP.end - 6 * Math.P
 /** La plaine, prolongée à l'identique sous la montagne. */
 export const plainY = (x: number) => road(x > ALP.x - 3000 ? x - ALP.x + TRAIL.from : x);
 /** Effort en montée : un bon grimpeur perd peu d'élan. */
-const climbing: Partial<Record<VehicleId, number>> = { vtt: 0.75, route: 1, scoot: 1.25 };
+const climbing: Partial<Record<VehicleId, number>> = { vtt: 0.75, route: 1, scoot: 1.25, bear: 0.5 };
 /** Lieux du chemin bonus : par le tremplin, ou par la grotte. */
 export const bonusPlaces = ['Piste haute', 'Grotte de glace'] as const;
 const part = (u: number, from: number, to: number) => smooth((u - from) / (to - from));
@@ -471,7 +474,7 @@ export const overCrevasse = (g: Game) => g.alp && g.soaring;
 export const onClimb = (g: Game) => g.alp && g.x - ALP.x < ALP.summit;
 /** À bout d'élan dans un raidillon, on met pied à terre et on pousse. */
 export const onFoot = (g: Game) =>
-	onClimb(g) && g.v < 64 && riderY(g, g.x - 8) - riderY(g, g.x + 8) > 3;
+	onClimb(g) && g.vehicle !== 'bear' && g.v < 64 && riderY(g, g.x - 8) - riderY(g, g.x + 8) > 3;
 export const groundY = (x: number) =>
 	x > ALP.x - 3000 ? alpGround(x - ALP.x) : road(x);
 export const depthAt = (path: PathIndex, local: number) => {
@@ -628,12 +631,34 @@ function meet(g: Game, dt: number, who: Sleeper, near: boolean, calm: boolean) {
  * en pédalant à fond, sans pouvoir freiner, pendant `chase`. Passer dessous au pas : elles nous saluent.
  */
 export const HIVE = { u: 1290, hear: 360, quiet: 125, range: 120, grow: 1, calm: 0.5, chase: 3 };
-/** `wary` : elles nous ont remarqués ; `angry` et `friend` sont définitifs. */
-export type HiveMood = 'calm' | 'wary' | 'angry' | 'friend';
+/** `wary` : elles nous ont remarqués ; `angry`, `friend` et `raided` (l'ours pille la ruche) sont définitifs. */
+export type HiveMood = 'calm' | 'wary' | 'angry' | 'friend' | 'raided';
 /** Bruit perçu par la ruche, de 0 à 1. */
 export const hiveNoise = (g: Game) => Math.min(1, Math.max(0, g.v - HIVE.quiet) / HIVE.range);
 /** Les abeilles poursuivent le voyageur. */
 export const chased = (g: Game) => g.hive.mood === 'angry' && g.t - g.hive.at < HIVE.chase;
+/**
+ * Ours gourmand : sur le sentier du panneau, il sent quelque chose (`sniff`) et n'écoute plus rien. Il
+ * s'arrête (`halt`, en freinant de `brake`), renifle l'air (`smell`), puis part au trot vers le sous-bois
+ * et ralentit en approchant de la ruche (`near`). Arrivé dessous (`stop`), il se dresse : on glisse de
+ * son dos (`fly`, `toss` en arrière), on reste étourdi (`daze`), puis on repart sur le véhicule qu'il
+ * portait dans notre dos. Il reste à la ruche.
+ */
+export const GREED = {
+	sniff: 300,
+	halt: 1.3,
+	brake: 220,
+	smell: 1.8,
+	near: 260,
+	stop: HIVE.u - 45,
+	toss: -70,
+	fly: 0.7,
+	daze: 1.6
+};
+/** L'ours a senti la ruche : il ne répond plus aux commandes. */
+export const craving = (g: Game) => g.vehicle === 'bear' && g.alp && g.craved > 0;
+/** Arrêté, il renifle pour trouver d'où vient l'odeur. */
+export const sniffing = (g: Game) => craving(g) && g.t - g.craved < GREED.halt + GREED.smell;
 function stepHive(g: Game, dt: number, u: number, last: number) {
 	const h = g.hive,
 		set = (mood: Exclude<HiveMood, 'calm'>) => {
@@ -641,7 +666,9 @@ function stepHive(g: Game, dt: number, u: number, last: number) {
 			h.at = g.t;
 			g.events.push({ type: 'hive', mood });
 		};
-	if (h.mood === 'angry' || h.mood === 'friend') return;
+	if (h.mood !== 'calm' && h.mood !== 'wary') return;
+	// Les abeilles ne s'occupent que de l'ours : il arrive pour leur miel.
+	if (g.vehicle === 'bear') return;
 	const near = g.woods && u > HIVE.u - HIVE.hear && last < HIVE.u,
 		loud = near ? hiveNoise(g) : 0;
 	h.stir = Math.max(0, Math.min(1, h.stir + (loud > 0.02 ? HIVE.grow * loud : -HIVE.calm) * dt));
@@ -713,6 +740,8 @@ export function createGame(): Game {
 		landing: -1,
 		sleepers: { bat: { mood: 'asleep', at: -9 }, eagle: { mood: 'asleep', at: -9 } },
 		hive: { mood: 'calm', at: -9, stir: 0 },
+		craved: -9,
+		thrown: -9,
 		carved: false,
 		lingered: 0,
 		rings: RINGS.map(() => 0),
@@ -771,9 +800,12 @@ export function createGame(): Game {
 		over: false
 	};
 }
-/** Le panneau est en vue et le sentier peut encore être pris. L'ours est trop lourd pour la tyrolienne. */
+/**
+ * Le panneau est en vue et le sentier peut encore être pris. L'ours aussi peut le prendre : trop lourd pour
+ * la tyrolienne, il n'ira pas plus loin que la ruche (`GREED`).
+ */
 export const canClimb = (g: Game) =>
-	g.phase === 'ride' && !g.alp && !g.path && g.vehicle !== 'bear' && g.x > TRAIL.near && g.x < TRAIL.from;
+	g.phase === 'ride' && !g.alp && !g.path && g.x > TRAIL.near && g.x < TRAIL.from;
 /** Choisit le sentier du panneau, ou y renonce. */
 export function chooseTrail(g: Game) {
 	if (canClimb(g)) g.climb = !g.climb;
@@ -784,6 +816,7 @@ export const canDive = (g: Game) =>
 /** Le départ du sentier du sous-bois approche. */
 export const canWoods = (g: Game) =>
 	g.alp &&
+	g.vehicle !== 'bear' &&
 	g.phase === 'ride' &&
 	!g.woods &&
 	g.x - ALP.x > WOODS.from - WOODS.near &&
@@ -1183,10 +1216,33 @@ function stepEnding(g: Game, dt: number, braking: boolean, pushing: boolean, lif
 function stepAlp(g: Game, last: number, dt: number) {
 	const u = g.x - ALP.x,
 		at = (mark: number) => last - ALP.x < mark && u >= mark;
-	if (at(WOODS.from - WOODS.near)) g.events.push({ type: 'woods' });
+	if (g.vehicle === 'bear' && at(GREED.sniff)) {
+		g.craved = g.t;
+		g.events.push({ type: 'sniff' });
+	}
+	if (g.vehicle !== 'bear' && at(WOODS.from - WOODS.near)) g.events.push({ type: 'woods' });
+	// L'ours choisit pour nous : le sous-bois, et sa ruche.
 	if (at(WOODS.from)) {
-		g.woods = g.woodsPick;
+		g.woods = g.woodsPick || g.vehicle === 'bear';
 		g.woodsPick = false;
+	}
+	if (g.vehicle === 'bear' && g.woods && u >= GREED.stop) {
+		// Sous la ruche, il se dresse : on glisse de son dos, et l'on repartira sur le véhicule du dos.
+		g.x = ALP.x + GREED.stop;
+		g.thrown = g.t;
+		g.previous = 'bear';
+		g.vehicle = g.carried || 'mono';
+		g.carried = '';
+		g.changed = g.t;
+		g.stopped = g.stoppedFor = GREED.fly + GREED.daze;
+		g.stopKind = '';
+		g.v = 0;
+		g.drive = g.gallop = 0;
+		g.charging = false;
+		g.hive.mood = 'raided';
+		g.hive.at = g.t;
+		g.events.push({ type: 'thrown' }, { type: 'hive', mood: 'raided' });
+		return;
 	}
 	if (at(WOODS.to)) g.woods = false;
 	stepHive(g, dt, u, last - ALP.x);
@@ -1279,6 +1335,9 @@ export function step(
 	const k = defaults,
 		v = vehicles[g.vehicle];
 	if (g.stopped > 0) {
+		// Désarçonné par l'ours qui se dresse : on glisse en arrière avant de retomber, étourdi.
+		const flown = (g.t - g.thrown) / GREED.fly;
+		if (flown <= 1.05) g.x = ALP.x + GREED.stop + GREED.toss * smooth(flown);
 		g.stopped -= dt;
 		if (g.stopped <= 0) {
 			g.stopped = 0;
@@ -1294,6 +1353,8 @@ export function step(
 		braking = false;
 		pushing = true;
 	}
+	// L'ours qui a senti le miel n'écoute plus rien : il s'arrête, renifle, puis trotte vers la ruche.
+	if (craving(g)) braking = pushing = false;
 	const last = g.x,
 		heading = g.v < 0,
 		before = Math.max(g.alp ? 0 : g.x, g.reach),
@@ -1347,6 +1408,12 @@ export function step(
 		g.vehicle === 'mono' && wet > 0.5 && Math.abs(g.x - SIGN.x) < SIGN.near && g.reading < SIGN.pause;
 	if (braking) target = atSign || onBank(g) ? 0 : cable ? ZIP.slow : k.slow;
 	if (braking && ascent) target = Math.min(target, ALP.walk + 10);
+	// L'ours gourmand : arrêté le temps de renifler, puis au pas en arrivant sous la ruche.
+	const halting = sniffing(g),
+		left = ALP.x + GREED.stop - g.x,
+		nearing = craving(g) && !halting && left < GREED.near;
+	if (halting) target = 0;
+	else if (nearing) target = Math.min(target, 25 + left * 0.6);
 	if (backward) {
 		// Au retour, même allure qu'à l'aller : pente et vent jouent dans l'autre sens. Dans la clairière,
 		// il ralentit de lui-même, juste assez pour ne réveiller personne.
@@ -1366,6 +1433,7 @@ export function step(
 	if (!braking && galloping(g) && g.t - g.triedAt < BEAT.rest) loss *= 1 - 0.95 * g.drive;
 	// L'élan se perd vite dans un raidillon : c'est le replat qui permet de le reprendre.
 	if (ascent && slope < 0) loss += 330 * ascent * -slope;
+	if (halting || nearing) loss = Math.max(loss, GREED.brake);
 	if (cable && !braking) {
 		target = ZIP.max;
 		gain = ZIP.rise + (sprint ? ZIP.push : 0);
@@ -1427,6 +1495,8 @@ export function step(
 	if (g.grove) {
 		if (g.vehicle !== 'bear' && g.x <= GROVE.bear + 60) {
 			g.previous = g.vehicle;
+			// Le monocycle part sanglé dans le dos : il servira si l'ours nous lâche.
+			g.carried = g.vehicle;
 			g.vehicle = 'bear';
 			g.changed = g.t;
 			g.x = GROVE.bear;

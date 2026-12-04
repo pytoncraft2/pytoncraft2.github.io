@@ -12,6 +12,7 @@ import {
 	FAR,
 	VALE,
 	FLIGHT,
+	GREED,
 	GROVE,
 	HIVE,
 	WOODS,
@@ -43,6 +44,8 @@ import {
 	inLake,
 	noise,
 	cavernY,
+	craving,
+	sniffing,
 	onCable,
 	onFoot,
 	overCrevasse,
@@ -814,7 +817,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.fill();
 		disc(36, -68, 33, fur);
 		disc(-68, -66, 7, fur);
-		const nod = Math.sin(pace) * (reach ? 2 : 0.5);
+		// Il renifle : museau levé, qui frémit.
+		const nod = Math.sin(pace) * (reach ? 2 : 0.5) + (withRider && sniffing(game) ? -9 + Math.sin(t * 16) * 1.6 : 0);
 		disc(56, -96 + nod, 8, dark);
 		disc(72, -101 + nod, 8, fur);
 		disc(68, -82 + nod, 23, fur);
@@ -2212,12 +2216,14 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		lakeBed(left, right, still);
 		fork(left, right);
 		const hopping = overCrevasse(game),
-			foot = onFoot(game);
+			foot = onFoot(game),
+			// Désarçonné par l'ours, une fois retombé : étourdi, sur le dos.
+			dazed = game.stopped > 0 && game.t - game.thrown > GREED.fly;
 		const tilt = game.vehicle === 'hover' ? slope * 0.35 : game.vehicle === 'jet' ? 0 : slope;
 		const since = game.t - game.changed,
 			leap = game.t - game.jumped;
 		let hop = leap < 0.7 ? Math.sin((leap / 0.7) * Math.PI) * 24 : 0;
-		if (since < 0.6) {
+		if (since < 0.6 && game.previous !== 'bear') {
 			if (still) hop += Math.sin((since / 0.6) * Math.PI) * 14;
 			ctx.globalAlpha = 1 - since / 0.6;
 			placed(
@@ -2267,6 +2273,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		const flip =
 			still && game.stopped && game.stopKind !== 'foudre' && game.stoppedFor > 1.5 && gone < 1 ? gone : 0;
 		if (flip) hop += Math.sin(flip * Math.PI) * 44;
+		// Glissé du dos de l'ours dressé : on retombe de sa hauteur, en arrière.
+		const slid = (game.t - game.thrown) / GREED.fly,
+			backward = slid >= 0 && slid < 1;
+		if (backward) hop += 80 * (1 - slid * slid);
 		// Surf : les roues passent sous la surface et la planche flotte dessus. L'enfoncement vient en
 		// entrant dans l'eau et s'efface pendant que le skateboard coule.
 		const afloat =
@@ -2296,6 +2306,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				if (game.hasKite && kiteShow < 0.5) strapped(() => foldedKite(game.burn > 0), 0.7, 10, -0.6);
 				if (game.hasJet && !airborne) strapped(foldedJet, 0.55, 6);
 				if (cable) hanging(game.vehicle, still ? game.t : 0);
+				else if (dazed) lying(still ? game.t : 0);
 				else if (foot) pushed(game.vehicle, still ? game.t : 0);
 				else {
 					ctx.save();
@@ -2383,7 +2394,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				}
 			},
 			flip
-				? tilt + flip * Math.PI * 2
+				? tilt + flip * Math.PI * 2 * (backward ? -1 : 1)
 				: game.phase === 'flight'
 					? game.vehicle === 'glider'
 						? Math.max(-0.32, Math.min(0.3, game.vy / 420))
@@ -2393,6 +2404,26 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 						: tilt
 		);
 		if (depth > 0.2 && !foot) powder(depth);
+		// L'ours a senti le miel : arrêté, il renifle l'odeur venue de devant (« ? »), puis la trouve (« ! »).
+		const sniffed = game.t - game.craved,
+			found = sniffed - GREED.halt - GREED.smell;
+		if (sniffing(game) && sniffed > 0.5) {
+			const show = smooth((sniffed - 0.5) / 0.5) * (1 - smooth((sniffed - GREED.halt - GREED.smell + 0.4) / 0.4)),
+				nose: Point = [game.x + 102, y - hop - 86],
+				drift = still ? game.t * 60 : 0;
+			ctx.globalAlpha = show * 0.7;
+			for (let i = 0; i < 3; i += 1) {
+				const wisp: Point[] = [];
+				for (let k = 0; k <= 12; k += 1) {
+					const d = 14 + k * 15 + i * 30;
+					wisp.push([nose[0] + d, nose[1] - 6 + i * 7 + Math.sin((d + drift) / 14 + i * 2) * (2 + k * 0.5)]);
+				}
+				line(wisp, 2, '#e3a63c');
+			}
+			ctx.globalAlpha = 1;
+			if (sniffed > 1.1) mark('?', game.x + 74, y - hop - 128, show);
+		}
+		if (craving(game) && found > 0 && found < 1.2) mark('!', game.x + 74, y - hop - 128, 1 - smooth((found - 0.8) / 0.4));
 		if (hiveFront) hiveTree(hiveFront);
 		hiveFront = null;
 		if (game.alp) wisps(left, right, still);
@@ -3844,7 +3875,72 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.scale(size, size);
 			shape();
 			if (haze > 0.01) shape(far.tone.replace(')', ` / ${(haze * 0.75).toFixed(3)})`));
+			if (mood === 'raided') placed(GREED.stop - HIVE.u, 0, raidingBear);
 		});
+	}
+	/**
+	 * L'ours gourmand, dressé sous la ruche (à `HIVE.u - GREED.stop` devant lui) : il y plonge la patte et la
+	 * lèche, sans plus s'occuper de rien.
+	 */
+	function raidingBear() {
+		const fur = '#7a5640',
+			dark = '#5d4030',
+			t = reduced ? 0 : game.t,
+			dip = (Math.sin(t * 2.2) + 1) / 2,
+			reach = HIVE.u - GREED.stop;
+		// D'abord à quatre pattes, comme il est arrivé : il lève l'avant, puis se tient debout.
+		const rise = reduced ? 1 : (game.t - game.hive.at) / 0.45;
+		if (rise < 1) {
+			ctx.translate(-40, 0);
+			ctx.rotate(-0.75 * smooth(rise));
+			ctx.translate(40, 0);
+			drawBear(t, false);
+			return;
+		}
+		line([[-12, -40], [-16, -2], [-6, -2]], 17, dark);
+		line([[10, -40], [8, -2], [18, -2]], 17, dark);
+		ctx.beginPath();
+		ctx.ellipse(0, -62, 30, 40, 0.18, 0, 7);
+		ctx.fillStyle = fur;
+		ctx.fill();
+		disc(-2, -96, 26, fur);
+		disc(8, -114, 7, dark);
+		disc(-8, -118, 7, fur);
+		ctx.beginPath();
+		ctx.ellipse(16, -94 + dip * 2, 13, 9, 0.35, 0, 7);
+		ctx.fillStyle = '#a27c5e';
+		ctx.fill();
+		disc(26, -99 + dip * 2, 3.5, '#202030');
+		// Les yeux mi-clos : il se régale.
+		line([[2, -104], [8, -103], [13, -105]], 2, '#202030');
+		// La patte entre dans la ruche puis revient à la gueule, dégoulinante de miel.
+		const paw: Point = [reach - 6 - dip * 16, -HANG.mouth - 8 + dip * 4];
+		line([[4, -70], [14 + dip * 4, -84], paw], 16, fur);
+		disc(paw[0] + 2, paw[1] + 4, 4.5, '#e3a63c');
+		const drop = ((t * 0.9) % 1) * 30;
+		disc(paw[0] + 1, paw[1] + 10 + drop, 2.4, '#e3a63c');
+		line([[-2, -60], [4, -40]], 15, fur);
+	}
+	/** Étourdi au sol, sur le dos, le véhicule couché derrière : des étoiles tournent au-dessus de la tête. */
+	function lying(t: number) {
+		placed(-34, -2, () => drawVehicle(game.vehicle, 0, false, 0, 0), -1.4);
+		leg(-8, -6, -30, -4, 13, 13);
+		line([[-8, -6], [12, -8]], 3.5, col.rider);
+		line([[8, -8], [2, -17], [-6, -15]], 3.5, col.rider);
+		head(20, -10);
+		const [fx, fy] = face;
+		for (let i = 0; i < 3; i += 1) {
+			const a = t * 4 + (i * Math.PI * 2) / 3,
+				x = fx + Math.cos(a) * 15,
+				y = fy - 18 + Math.sin(a) * 5,
+				spikes: Point[] = [];
+			for (let k = 0; k < 10; k += 1) {
+				const r = k % 2 ? 2 : 5,
+					b = (k * Math.PI) / 5 - Math.PI / 2;
+				spikes.push([x + Math.cos(b) * r, y + Math.sin(b) * r]);
+			}
+			poly(spikes, '#f4d35e');
+		}
 	}
 	/** Une abeille, de profil, vers `way` (1 à droite, -1 à gauche). */
 	function bee(x: number, y: number, way: number, flap: number) {
@@ -3897,7 +3993,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		if (Math.abs(game.x - hx) > 1600 || !grown) return;
 		ctx.globalAlpha = grown;
 		// Autour de la ruche, celles qui ne sont pas parties.
-		const home = mood === 'angry' ? 1 : mood === 'friend' ? 3 : 3 + Math.round(stir * 8),
+		const home = mood === 'angry' || mood === 'raided' ? 1 : mood === 'friend' ? 3 : 3 + Math.round(stir * 8),
 			wide = 16 + stir * 26,
 			fast = 1.4 + stir * 5;
 		for (let i = 0; i < home; i += 1) {
@@ -3907,6 +4003,20 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		}
 		ctx.globalAlpha = 1;
 		if (mood === 'wary') mark('?', hx + 2, hy - 34);
+		if (mood === 'raided') {
+			// L'essaim tourne autour de la tête de l'ours, qui n'en a cure.
+			if (since < 1.4) mark('!!', hx + 2, hy - 34, 1 - smooth((since - 0.8) / 0.6));
+			const go = smooth(since / 0.6),
+				bx = ALP.x + GREED.stop - 2,
+				by = woodsY(GREED.stop) + slopeAt(GREED.stop, grown) - alpGround(GREED.stop) - 100;
+			for (let i = 0; i < 12; i += 1) {
+				const a = t * (4 + seed(i) * 3) + seed(i + 0.5) * 7,
+					r = 22 + seed(i + 0.25) * 26,
+					tx = bx + Math.cos(a) * r,
+					ty = by + Math.sin(a * 1.3) * r * 0.7;
+				bee(hx + (tx - hx) * go, mouth + (ty - mouth) * go, Math.sin(a) > 0 ? -1 : 1, flap);
+			}
+		}
 		if (mood === 'angry') {
 			if (since < 1.4) mark('!!', hx + 2, hy - 34, 1 - smooth((since - 0.8) / 0.6));
 			const swarm = 14,
@@ -4500,10 +4610,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 				'#6b5250'
 			);
 		});
-		// L'ours, ou le monocycle laissé à sa place quand on est parti sur son dos.
-		placed(GROVE.bear, groundY(GROVE.bear) - 2, () =>
-			game.vehicle === 'bear' ? placed(-60, 0, () => drawVehicle('mono', 0, false, 0, 0)) : restingBear(t)
-		);
+		// L'ours, tant qu'on n'est pas parti sur son dos (le monocycle, lui, part sanglé dans le dos).
+		if (game.vehicle !== 'bear' && game.thrown < 0) placed(GROVE.bear, groundY(GROVE.bear) - 2, () => restingBear(t));
 		for (let i = 0; i < 26; i += 1) {
 			const x = GROVE.to - 60 - ((i * 173) % (GROVE.to - GROVE.from - 80)) + Math.sin(t * 0.9 + i) * 14;
 			ctx.globalAlpha = 0.5 + Math.sin(t * 2 + i * 1.9) * 0.35;

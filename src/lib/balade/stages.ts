@@ -105,20 +105,25 @@ function roadStory(index: number, vehicle: VehicleId, hasKite: boolean) {
 	return 'Le ciel se dégage. La route s’arrête au bord d’une falaise.';
 }
 
-/** Le détour par la montagne se propose une fois, dans la grande plaine ; l'ours est trop lourd. */
-export const canFollowSign = (walk: Walk) =>
-	walk.index === 2 && walk.path === null && walk.vehicle !== 'bear' && !walk.climbed;
+/** Le détour par la montagne se propose une fois, dans la grande plaine. */
+export const canFollowSign = (walk: Walk) => walk.index === 2 && walk.path === null && !walk.climbed;
 
 /** Détour complet, par le tremplin ou par la grotte. On revient juste après le panneau. */
 export function followSign(walk: Walk, cavern: boolean): Walk {
 	const way = cavern
 		? 'La descente à skis, tout en douceur, glisse dans une grotte de glace'
 		: 'La descente à skis, en schuss, finit par un tremplin au-dessus d’une crevasse';
+	// L'ours flaire la ruche, file au sous-bois et nous y laisse : on finit en monocycle, porté jusque-là.
+	const bear = walk.vehicle === 'bear';
+	const woods = bear
+		? 'la forêt, où l’ours s’arrête et renifle l’air : du miel. Il n’écoute plus rien, trotte par un sentier plus bas jusque sous une ruche et se dresse. Vous glissez de son dos ; étourdi, vous le laissez à son festin et repartez en monocycle. Puis'
+		: 'la forêt, où un sentier plus bas passe sous un arbre et sa ruche. Puis';
 	return {
 		...walk,
+		vehicle: bear ? 'mono' : walk.vehicle,
 		climbed: true,
 		places: [...walk.places, bonusPlaces[cavern ? 1 : 0]],
-		story: `Le sentier grimpe, raide : la prairie, puis la forêt, où un sentier plus bas passe sous un arbre et sa ruche. Puis la roche, et la neige. Au sommet, une grande tyrolienne file d’une montagne à l’autre. ${way}. La neige s’arrête, et l’on retrouve la plaine.`
+		story: `Le sentier grimpe, raide : la prairie, puis ${woods} la roche, et la neige. Au sommet, une grande tyrolienne file d’une montagne à l’autre. ${way}. La neige s’arrête, et l’on retrouve la plaine.`
 	};
 }
 
@@ -131,7 +136,7 @@ export function rideOn(walk: Walk): Walk {
 		path: null,
 		story:
 			roadStory(index, walk.vehicle, walk.hasKite) +
-			(index === 2 && walk.vehicle !== 'bear' ? ' Un panneau montre aussi un sentier, vers la montagne.' : '')
+			(index === 2 ? ' Un panneau montre aussi un sentier, vers la montagne.' : '')
 	};
 }
 
@@ -165,7 +170,7 @@ export function rideBear(walk: Walk): Walk {
 		...walk,
 		vehicle: 'bear',
 		story:
-			'Au fond de la clairière, la colline bouge : c’est un ours. Il se couche pour vous laisser monter, et vous ramène sur la route. Trop gros pour les galeries, il restera en surface.'
+			'Au fond de la clairière, la colline bouge : c’est un ours. Il se couche pour vous laisser monter, monocycle sanglé dans le dos, et vous ramène sur la route. Trop gros pour les galeries, il restera en surface.'
 	};
 }
 
