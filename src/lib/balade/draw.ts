@@ -24,7 +24,7 @@ import {
 	LANDING,
 	SHOW,
 	SIGN,
-	TARGET,
+	LIGHTHOUSE,
 	WORD,
 	TRAIL,
 	alpBase,
@@ -2063,10 +2063,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		ctx.globalAlpha = 1;
 		if (game.alp) alpine(left, right, bottom, still, above);
 		if (right > CLIFF - 400) {
-			// La cible, peinte au sol au pied du phare : rouge au centre, blanche autour, deux fanions aux bords.
-			target(still);
 			// L'autre rive : un phare allumé, visible depuis la falaise quand l'écran le permet.
-			placed(TARGET.x + 120, groundY(TARGET.x + 120), () => {
+			placed(LIGHTHOUSE.x, groundY(LIGHTHOUSE.x), () => {
 				poly(
 					[
 						[-12, 0],
@@ -2076,8 +2074,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 					],
 					'#e8e2e4'
 				);
-				// Pile dans la cible : le phare balaie le ciel pendant toute la fête.
-				if (game.landing === 2 && game.phase === 'shore') beam(still);
 				ctx.globalAlpha = 0.3;
 				disc(0, -118, 40, '#ffe27a');
 				ctx.globalAlpha = 1;
@@ -2571,29 +2567,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 			ctx.fillStyle = col.road;
 			ctx.fill();
 			ctx.globalAlpha = 1;
-		}
-		// En deltaplane, la cible encore hors de l'écran s'annonce au bord droit, à sa hauteur.
-		if (game.phase === 'flight' && game.vehicle === 'glider' && TARGET.x > cam + ahead - 30) {
-			const top = -oy / scale + 50,
-				low = (h - oy) / scale - 50,
-				ty = Math.max(top, Math.min(low, groundY(TARGET.x) - 10));
-			placed(cam + ahead - 40, ty, () => {
-				ctx.globalAlpha = 0.9;
-				disc(0, 0, 22, '#fcf7f8');
-				ctx.globalAlpha = 1;
-				disc(0, 0, 15, '#d0475a');
-				disc(0, 0, 10, '#fcf7f8');
-				disc(0, 0, 5, '#d0475a');
-				line(
-					[
-						[26, -7],
-						[33, 0],
-						[26, 7]
-					],
-					3,
-					'#f2b45a'
-				);
-			});
 		}
 		// Objets encore hors de l'écran : icônes au bord droit, pour choisir en connaissance de cause.
 		if (
@@ -3461,62 +3434,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 		line([[-26, -27], shoulder], 3.5, col.rider);
 		line([shoulder, [-10, -38], hold(hand)], 3.5, col.rider);
 		head(-13, -53);
-	}
-	function target(still: number) {
-		const at = (d: number): Point => [TARGET.x + d, groundY(TARGET.x + d) - 1];
-		const band = (from: number, to: number, color: string) => line([at(from), at((from + to) / 2), at(to)], 7, color);
-		band(-TARGET.ring, TARGET.ring, '#f3f7fa');
-		for (const d of [-TARGET.ring + 14, TARGET.ring - 14]) band(d - 7, d + 7, '#d0475a');
-		band(-TARGET.bull, TARGET.bull, '#d0475a');
-		for (const d of [-TARGET.ring, TARGET.ring])
-			placed(...at(d), () => {
-				line(
-					[
-						[0, 0],
-						[0, -26]
-					],
-					2,
-					'#6b5250'
-				);
-				poly(
-					[
-						[0, -26],
-						[13, -21],
-						[0, -16]
-					],
-					'#d0475a'
-				);
-			});
-		// À l'atterrissage, des ondes partent de la cible ; plus larges au centre.
-		const since = game.t - game.groundAt;
-		if (game.phase === 'shore' && game.landing > 0 && since < 1.6) {
-			const [x, y] = at(0);
-			for (let k = 0; k < 3; k += 1) {
-				const f = still ? Math.min(1, since / 1.2 - k * 0.18) : 0.5;
-				if (f <= 0) continue;
-				ctx.globalAlpha = (1 - f) * 0.8;
-				ctx.beginPath();
-				ctx.ellipse(x, y, 30 + f * (game.landing === 2 ? 190 : 110), 6 + f * 22, 0, 0, 7);
-				ctx.lineWidth = 3;
-				ctx.strokeStyle = '#ffe27a';
-				ctx.stroke();
-			}
-			ctx.globalAlpha = 1;
-		}
-	}
-	/** Faisceau du phare, qui balaie lentement. */
-	function beam(still: number) {
-		const a = Math.PI + (still ? Math.sin(game.t * 0.9) * 0.6 : 0.2);
-		ctx.globalAlpha = 0.22;
-		poly(
-			[
-				[0, -118],
-				[Math.cos(a - 0.08) * 900, -118 + Math.sin(a - 0.08) * 900],
-				[Math.cos(a + 0.08) * 900, -118 + Math.sin(a + 0.08) * 900]
-			],
-			'#ffe27a'
-		);
-		ctx.globalAlpha = 1;
 	}
 	/**
 	 * Cercles de la traversée, vus de profil : une moitié derrière le voyageur, l'autre devant, pour qu'on

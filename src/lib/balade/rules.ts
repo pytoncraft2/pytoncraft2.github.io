@@ -98,8 +98,6 @@ export type Game = {
 	thrown: number;
 	carved: boolean;
 	lingered: number;
-	/** Note de l'atterrissage en deltaplane, ou -1. */
-	landing: number;
 	/** Accidents du voyage, dans l'ordre : ils laissent une trace jusqu'à l'arrivée. */
 	hits: Mishap[];
 	/** Stalactites : fissure de 0 à 1, et instant de la chute. */
@@ -737,7 +735,6 @@ export function createGame(): Game {
 		stopped: 0,
 		stoppedFor: 1,
 		stopKind: '',
-		landing: -1,
 		sleepers: { bat: { mood: 'asleep', at: -9 }, eagle: { mood: 'asleep', at: -9 } },
 		hive: { mood: 'calm', at: -9, stir: 0 },
 		craved: -9,
@@ -955,15 +952,11 @@ export const FLIGHT = {
 	fast: 390,
 	slow: 45
 };
-/**
- * Cible peinte au pied du phare : on y pose le deltaplane. Au centre (`bull`), dans l'anneau (`ring`) ou à
- * côté. Arriver en piqué (plus vite que `soft` vers le bas) fait glisser au-delà. Bien au-delà (`past`), il
- * se pose de lui-même pour ne jamais survoler la rive sans fin.
- */
-export const TARGET = { x: FAR + 470, bull: 30, ring: 90, past: 700, soft: 65, skid: 0.9 };
+/** Phare de l'autre rive. Bien au-delà (`past`), le deltaplane se pose de lui-même pour ne jamais survoler la rive sans fin. */
+export const LIGHTHOUSE = { x: FAR + 590, past: 580 };
 /**
  * Cercles de la traversée, en vague au-dessus du vide (abscisse, hauteur). Le dernier, sur l'autre rive,
- * met en position pour freiner au-dessus de la cible. Aucun n'est obligatoire.
+ * ramène vers le sol. Aucun n'est obligatoire.
  */
 export const RINGS: readonly (readonly [number, number])[] = [
 	[CLIFF + 380, 215],
@@ -974,19 +967,13 @@ export const RINGS: readonly (readonly [number, number])[] = [
 	[FAR + 270, 205]
 ];
 export const RING = 30;
-/** Note d'un atterrissage : 2 au centre, 1 dans l'anneau, 0 à côté. */
-export const aim = (x: number) => {
-	const off = Math.abs(x - TARGET.x);
-	return off <= TARGET.bull ? 2 : off <= TARGET.ring ? 1 : 0;
-};
 /**
  * Deltaplane : il plane tout seul. ↑ cabre, en échangeant de la vitesse contre de la hauteur ; → pique et
- * accélère ; ← ralentit. Pour la cible : arriver au-dessus en gardant de la hauteur, puis piquer, sans
- * trop d'élan (au-delà de `TARGET.soft`, il glisse).
+ * accélère ; ← ralentit.
  */
 export const GLIDE = { cruise: 215, fast: 350, slow: 130, stall: 125, sink: 16, dive: 85, climb: 130 };
 function stepGlide(g: Game, dt: number, braking: boolean, pushing: boolean, lifting: boolean) {
-	const past = g.x > TARGET.x + TARGET.past;
+	const past = g.x > LIGHTHOUSE.x + LIGHTHOUSE.past;
 	g.lifting = lifting && !past;
 	const power = Math.max(0, Math.min(1, (g.v - GLIDE.stall) / 120)),
 		target = past ? 90 : g.lifting ? GLIDE.stall : braking ? GLIDE.slow : pushing ? GLIDE.fast : GLIDE.cruise;
@@ -1039,12 +1026,6 @@ function stepFlight(g: Game, dt: number, braking: boolean, pushing: boolean, lif
 	} else if (g.x >= FAR && g.y >= groundY(g.x)) {
 		g.y = groundY(g.x);
 		g.ending = g.vehicle === 'glider' ? 'glide' : 'jet';
-		if (g.vehicle === 'glider') {
-			// Posé trop vite, on glisse sur l'herbe avant de s'arrêter.
-			g.x += Math.max(0, g.vy - TARGET.soft) * TARGET.skid;
-			g.y = groundY(g.x);
-			g.landing = aim(g.x);
-		}
 		g.groundAt = g.t;
 		g.phase = 'shore';
 		g.rest = SHOW;
