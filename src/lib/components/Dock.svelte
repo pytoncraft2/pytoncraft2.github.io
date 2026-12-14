@@ -277,7 +277,7 @@
 		}
 
 		/* Sur le bord gauche, vertical, en biseau. */
-		:global(html:not([data-dock-horizon])) .dock {
+		.dock {
 			top: 50%;
 			right: auto;
 			bottom: auto;
@@ -296,7 +296,7 @@
 		}
 
 		@supports (clip-path: shape(from 0 0, line to 0 0)) {
-			:global(html:not([data-dock-horizon])) .dock {
+			.dock {
 				--dock-shape: shape(
 					from 0 0,
 					line to calc(100% - var(--dock-round)) calc(var(--dock-bevel) - var(--dock-round) / 2),
@@ -310,8 +310,8 @@
 			}
 		}
 
-		:global(html:not([data-dock-horizon])) .dock::before,
-		:global(html:not([data-dock-horizon])) .dock::after {
+		.dock::before,
+		.dock::after {
 			content: '';
 			position: absolute;
 			z-index: -1;
@@ -319,68 +319,17 @@
 			clip-path: var(--dock-shape);
 		}
 
-		:global(html:not([data-dock-horizon])) .dock::before {
+		.dock::before {
 			background: var(--border-default);
 		}
 
-		:global(html:not([data-dock-horizon])) .dock::after {
+		.dock::after {
 			inset: 1px 1px 1px 0;
 			background: var(--surface-elevated);
 		}
 
-		:global(html:not([data-dock-horizon])) .items {
+		.items {
 			flex-direction: column;
-		}
-
-		/*
-		 * Accueil, page en haut (`data-dock-horizon`, géré par dock-horizon.ts) : le dock,
-		 * horizontal, est centré sur l’horizon du paysage (`--dock-lift`, mesuré depuis sa
-		 * place en bas). Au défilement, il s’efface puis réapparaît sur le bord gauche
-		 * (`data-dock-switch`), et inversement en haut de page.
-		 */
-		:global(html[data-dock-horizon]) .dock {
-			right: auto;
-			bottom: var(--spacing-5);
-			left: 50%;
-			width: max-content;
-			padding: var(--spacing-2) var(--spacing-3);
-			border: 1px solid var(--border-default);
-			border-radius: var(--radius-xl);
-			transform: translateX(-50%);
-			translate: 0 calc(-1 * var(--dock-lift, 0px));
-		}
-
-		:global(html[data-dock-horizon]) .items {
-			flex-direction: row;
-		}
-
-		.dock {
-			transition:
-				translate 450ms cubic-bezier(0.4, 0, 0.2, 1),
-				opacity 220ms ease;
-		}
-
-		:global(html[data-dock-switch]) .dock {
-			opacity: 0;
-		}
-
-		:global(html[data-dock-switch='out']) .dock {
-			transition:
-				translate 180ms ease-in,
-				opacity 180ms ease-in;
-		}
-
-		/* Nouvelle place posée sans transition, puis révélée à la fin du changement. */
-		:global(html[data-dock-switch='in']) .dock {
-			transition: none;
-		}
-
-		:global(html[data-dock-switch][data-dock-horizon]) .dock {
-			translate: 0 calc(0.75rem - var(--dock-lift, 0px));
-		}
-
-		:global(html[data-dock-switch]:not([data-dock-horizon])) .dock {
-			translate: -0.75rem 0;
 		}
 	}
 </style>
