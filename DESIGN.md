@@ -169,6 +169,7 @@ La navigation doit rester évidente : le dock a une place fixe et ne se déplace
 
 - Le dock ne doit pas recouvrir un texte, une action ou un élément ayant le focus. Préserver l’espace nécessaire selon sa position.
 - Sur ordinateur, le dock reste vertical sur le bord gauche dès l’arrivée sur le site et pendant le défilement.
+- Sur une étude de cas, « Projets » est la section parente, pas la page affichée : même couleur que l’élément actif pour situer le visiteur, mais sans fond, précédé du chevron de retour de la barre de titre et avec l’effet de survol d’un lien, pour montrer qu’il ramène à la liste. Il porte `aria-current="true"` (et non `"page"`).
 - Aucune fonction ne dépend du glisser-déposer.
 - Un carrousel affiche sa position et propose des contrôles utilisables au clavier et au toucher. Éviter le défilement automatique.
 - Le carrousel est précédé d’un lien « Passer les projets », visible au focus, car chaque carte est un arrêt de tabulation. Le réserver aux longues suites de liens. Le lien d’une carte porte le nom de son projet (`aria-label`).
