@@ -80,7 +80,9 @@
 			id: 'projets',
 			label: 'Projets',
 			href: `${homeHref}#projets`,
-			active: isProject || isActiveSection('projets', isHome && hash === '#projets')
+			active: isProject || isActiveSection('projets', isHome && hash === '#projets'),
+			/** Sur une étude de cas : section parente, dont le lien ramène à la liste des projets. */
+			parent: isProject
 		},
 		{
 			id: 'profil',
@@ -113,11 +115,12 @@
 			<li>
 				<a
 					class="item"
-					class:active={!isHome && item.active}
+					class:active={!isHome && item.active && !item.parent}
+					class:parent={item.parent}
 					data-item={item.id}
 					href={item.href}
 					onclick={(event) => onItemClick(event, item.id)}
-					aria-current={item.active ? (isHome ? 'location' : 'page') : undefined}
+					aria-current={item.active ? (isHome ? 'location' : item.parent ? 'true' : 'page') : undefined}
 				>
 					<span class="icon" aria-hidden="true">
 						<!--
@@ -147,7 +150,15 @@
 							</svg>
 						{/if}
 					</span>
-					<span class="label">{item.label}</span>
+					<span class="label">
+						{#if item.parent}
+							<!-- Même chevron que le lien de retour de la barre de titre (WindowFrame). -->
+							<svg class="chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+								<path d="M14 6 8 12l6 6" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />
+							</svg>
+						{/if}
+						{item.label}
+					</span>
 				</a>
 			</li>
 		{/each}
@@ -232,6 +243,18 @@
 		background: var(--surface-subtle);
 	}
 
+	/*
+	 * Section parente (Projets sur une étude de cas) : même couleur que l'élément actif pour
+	 * situer la page, mais sans fond, avec le chevron de retour et l'effet de survol d'un lien.
+	 */
+	.item.parent {
+		color: var(--action-primary);
+	}
+
+	.item.parent:hover {
+		background: var(--surface-subtle);
+	}
+
 	.item:focus-visible {
 		outline: 2px solid var(--action-focus);
 		outline-offset: 2px;
@@ -249,7 +272,16 @@
 	}
 
 	.label {
+		display: inline-flex;
+		align-items: center;
 		font: 500 0.75rem / 1 var(--font-sans);
+	}
+
+	.chevron {
+		width: 0.75rem;
+		height: 0.75rem;
+		flex-shrink: 0;
+		margin-left: -0.25rem;
 	}
 
 	@media (min-width: 64rem) and (pointer: fine) {
