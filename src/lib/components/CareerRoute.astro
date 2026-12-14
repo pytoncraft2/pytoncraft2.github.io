@@ -425,9 +425,16 @@ const careerSteps = [
 		to { --rider-shift: 0px; translate: 0 0; opacity: 1; }
 	}
 	@media (prefers-reduced-motion: no-preference) {
-		:global(html[data-section='contact'][data-career-finished] .hero .wave-arm),
-		:global(html[data-section='contact'][data-career-finished] .hero .wave-forearm) {
-			animation-delay: 1.35s, 1.8s, 3.6s;
+		/*
+		 * Coucou levé dès la fin de contact-fade (750 ms), au lieu de 600 ms dans HeroScene ;
+		 * mêmes écarts ensuite (raise, wave, lower / unfold, fold). `.scene` dépasse la
+		 * spécificité de la règle de HeroScene.
+		 */
+		:global(html[data-section='contact'][data-career-finished] .hero .scene .wave-arm) {
+			animation-delay: 750ms, 1200ms, 3000ms;
+		}
+		:global(html[data-section='contact'][data-career-finished] .hero .scene .wave-forearm) {
+			animation-delay: 750ms, 3000ms;
 		}
 	}
 	/* Rythme porté par --career-pace, commun au vélo et au tracé. */
